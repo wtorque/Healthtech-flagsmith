@@ -48,7 +48,8 @@ Open http://localhost:5000. For real AI explanations, copy `.env.example` to
 |---|---|
 | `GEMINI_API_KEY` | Your Google Gemini API key (Google AI Studio). |
 | `AI_INTEGRATIONS_GEMINI_API_KEY`, `AI_INTEGRATIONS_GEMINI_BASE_URL` | Set automatically by Replit AI Integrations. |
-| `GEMINI_MODEL` | Model name. Default `gemini-3.8-flash`. |
+| `GEMINI_MODEL` | Main model. Default `gemini-3.8-flash`. |
+| `GEMINI_FALLBACK_MODELS` | Comma-separated models tried when the main one is busy. Default `gemini-3.5-flash,gemini-2.5-flash`. |
 | `LLM_PROVIDER=mock` | Demo mode: fixed sample explanations, no AI cost, shown with a banner. |
 | `PORT` | Default `5000`. |
 

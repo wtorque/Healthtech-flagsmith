@@ -9,6 +9,10 @@ import { protectText } from '../src/lib/privacy';
 import { demoOutput } from './demo';
 
 export const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Tried in order when the main model is overloaded or unavailable.
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.5-flash,gemini-2.5-flash')
+  .split(',').map(s => s.trim()).filter(Boolean);
+export const MODELS = [...new Set([MODEL, ...FALLBACK_MODELS])];
 const TIMEOUT_MS = 60_000;
 const TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE = 200;
@@ -127,30 +131,53 @@ export function describeError(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown error';
 }
 
-async function generate(input: ExplainBody, signal: AbortSignal): Promise<ExplainResponse> {
-  const ai = getClient();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    signal.throwIfAborted();
-    try {
-      const result = await ai.models.generateContent({
-        model: MODEL,
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
-        config: {
-          systemInstruction: systemPrompt(input.language),
-          responseMimeType: 'application/json',
-          responseJsonSchema: jsonSchema,
-          temperature: 0.1, maxOutputTokens: 8192, abortSignal: signal,
-        },
-      });
-      return finalize(input, JSON.parse(result.text || ''));
-    } catch (error) {
+const statusOf = (error: unknown) => {
+  const status = (error as { status?: unknown })?.status;
+  return typeof status === 'number' ? status : undefined;
+};
+
+// Tries each model in order. An overloaded or missing model (404, 429, 5xx)
+// moves straight to the next one; a bad answer gets one retry on the same
+// model; a rejected key or request (400/401/403) stops, since no model helps.
+export async function withModelFallback<T>(
+  models: readonly string[],
+  call: (model: string) => Promise<T>,
+  signal: AbortSignal,
+  retryDelayMs = 750,
+): Promise<T> {
+  for (const model of models) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       signal.throwIfAborted();
-      console.warn(`AI explanation attempt ${attempt + 1} failed: ${describeError(error)}`);
-      if (attempt === 1) throw new Error('EXPLANATION_UNAVAILABLE');
-      await new Promise(resolve => setTimeout(resolve, 750));
+      try {
+        return await call(model);
+      } catch (error) {
+        signal.throwIfAborted();
+        console.warn(`AI explanation failed (model ${model}, attempt ${attempt}): ${describeError(error)}`);
+        const status = statusOf(error);
+        if (status !== undefined && [400, 401, 403].includes(status)) throw new Error('EXPLANATION_UNAVAILABLE');
+        if (status === 404 || status === 429 || (status !== undefined && status >= 500)) break;
+        if (attempt === 1) await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      }
     }
   }
   throw new Error('EXPLANATION_UNAVAILABLE');
+}
+
+async function generate(input: ExplainBody, signal: AbortSignal): Promise<ExplainResponse> {
+  const ai = getClient();
+  return withModelFallback(MODELS, async model => {
+    const result = await ai.models.generateContent({
+      model,
+      contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
+      config: {
+        systemInstruction: systemPrompt(input.language),
+        responseMimeType: 'application/json',
+        responseJsonSchema: jsonSchema,
+        temperature: 0.1, maxOutputTokens: 8192, abortSignal: signal,
+      },
+    });
+    return finalize(input, JSON.parse(result.text || ''));
+  }, signal);
 }
 
 export async function explain(input: ExplainBody): Promise<{ response: ExplainResponse; cached: boolean }> {

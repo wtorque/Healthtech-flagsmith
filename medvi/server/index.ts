@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ExplainBody } from '../shared/schema';
-import { explain, MODEL, providerName } from './explain';
+import { explain, MODELS, providerName } from './explain';
 import { rateLimit } from './rate-limit';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,5 +93,5 @@ server.listen(port, '0.0.0.0', () => {
   console.log(`App listening on port ${port} (${isProd ? 'production' : 'development'})`);
   console.log(ai === 'none'
     ? 'AI: not configured. Set GEMINI_API_KEY, use Replit AI Integrations, or LLM_PROVIDER=mock.'
-    : `AI: ${ai}${ai === 'demo' ? ' (fixed sample explanations)' : ` (model ${MODEL})`}`);
+    : `AI: ${ai}${ai === 'demo' ? ' (fixed sample explanations)' : ` (models ${MODELS.join(' → ')})`}`);
 });

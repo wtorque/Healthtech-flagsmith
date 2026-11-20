@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { describeError, finalize, prepare } from '../server/explain';
+import { describeError, finalize, prepare, withModelFallback } from '../server/explain';
 import { demoOutput } from '../server/demo';
 import { ExplainResponse, type ExplainBody } from '../shared/schema';
 import { SAMPLE_REPORT } from '../src/lib/samples';
@@ -68,4 +68,43 @@ test('AI error descriptions for logs never contain report or model text', () => 
   assert.equal(describeError(new Error('BAD_IDS')), 'model output failed check BAD_IDS');
   assert.equal(describeError(Object.assign(new Error('models/x is not found'), { status: 404 })), 'provider HTTP 404: models/x is not found');
   assert.equal(describeError(new TypeError('secret detail')), 'TypeError');
+});
+
+const providerError = (status: number) => Object.assign(new Error(`status ${status}`), { status });
+
+test('an overloaded model falls through to the next one', async () => {
+  const tried: string[] = [];
+  const out = await withModelFallback(['a', 'b', 'c'], async model => {
+    tried.push(model);
+    if (model === 'a') throw providerError(503);
+    if (model === 'b') throw providerError(429);
+    return 'ok';
+  }, new AbortController().signal, 0);
+  assert.equal(out, 'ok');
+  assert.deepEqual(tried, ['a', 'b', 'c']);
+});
+
+test('a bad answer is retried once on the same model before moving on', async () => {
+  const tried: string[] = [];
+  const out = await withModelFallback(['a', 'b'], async model => {
+    tried.push(model);
+    if (model === 'a') throw new SyntaxError('bad json');
+    return 'ok';
+  }, new AbortController().signal, 0);
+  assert.equal(out, 'ok');
+  assert.deepEqual(tried, ['a', 'a', 'b']);
+});
+
+test('a rejected key stops at once instead of trying every model', async () => {
+  const tried: string[] = [];
+  await assert.rejects(withModelFallback(['a', 'b'], async model => {
+    tried.push(model);
+    throw providerError(403);
+  }, new AbortController().signal, 0), /EXPLANATION_UNAVAILABLE/);
+  assert.deepEqual(tried, ['a']);
+});
+
+test('when every model fails the caller gets EXPLANATION_UNAVAILABLE', async () => {
+  await assert.rejects(withModelFallback(['a', 'b'], async () => { throw providerError(503); },
+    new AbortController().signal, 0), /EXPLANATION_UNAVAILABLE/);
 });

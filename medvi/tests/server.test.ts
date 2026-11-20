@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { finalize, prepare } from '../server/explain';
+import { describeError, finalize, prepare } from '../server/explain';
 import { demoOutput } from '../server/demo';
 import { ExplainResponse, type ExplainBody } from '../shared/schema';
 import { SAMPLE_REPORT } from '../src/lib/samples';
@@ -56,4 +56,16 @@ test('demo mode reads lab lines and is clearly marked as demo', () => {
     assert.equal(out.findings.filter(f => f.status !== 'normal').length, 9);
     assert.equal(out.urgency.level, 'yellow');
   }
+});
+
+test('AI error descriptions for logs never contain report or model text', () => {
+  let zodError: unknown;
+  try { finalize(body, { ...modelAnswer, summary: 42, urgency: { level: 'purple', reason: 'Asha Devi has diabetes' } }); } catch (e) { zodError = e; }
+  const zodText = describeError(zodError);
+  assert.match(zodText, /schema at: .*urgency\.level/);
+  assert.ok(!zodText.includes('Asha') && !zodText.includes('diabetes') && !zodText.includes('purple'));
+  assert.equal(describeError(new SyntaxError('Unexpected token A in "Asha Devi"')), 'model output was not valid JSON');
+  assert.equal(describeError(new Error('BAD_IDS')), 'model output failed check BAD_IDS');
+  assert.equal(describeError(Object.assign(new Error('models/x is not found'), { status: 404 })), 'provider HTTP 404: models/x is not found');
+  assert.equal(describeError(new TypeError('secret detail')), 'TypeError');
 });

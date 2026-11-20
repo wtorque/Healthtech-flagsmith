@@ -110,6 +110,23 @@ export function finalize(input: ExplainBody, raw: unknown): ExplainResponse {
   return { ...parsed, medicine_notes, interaction_explanations, mode: 'ai' };
 }
 
+// A log-safe reason for a failed AI call: provider status codes and field
+// paths only. Never includes report text or model output values.
+export function describeError(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    return `model output did not match the schema at: ${error.issues.map(i => i.path.join('.') || '(root)').join(', ')}`;
+  }
+  if (error instanceof SyntaxError) return 'model output was not valid JSON';
+  if (error instanceof Error && /^BAD_[A-Z]+$/.test(error.message)) return `model output failed check ${error.message}`;
+  const status = (error as { status?: unknown })?.status;
+  if (typeof status === 'number') {
+    // Provider errors (bad key, unknown model, quota) describe the request, not its content.
+    const message = error instanceof Error ? error.message.replace(/\s+/g, ' ').slice(0, 300) : '';
+    return `provider HTTP ${status}: ${message}`;
+  }
+  return error instanceof Error ? error.name : 'unknown error';
+}
+
 async function generate(input: ExplainBody, signal: AbortSignal): Promise<ExplainResponse> {
   const ai = getClient();
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -126,8 +143,9 @@ async function generate(input: ExplainBody, signal: AbortSignal): Promise<Explai
         },
       });
       return finalize(input, JSON.parse(result.text || ''));
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      console.warn(`AI explanation attempt ${attempt + 1} failed: ${describeError(error)}`);
       if (attempt === 1) throw new Error('EXPLANATION_UNAVAILABLE');
       await new Promise(resolve => setTimeout(resolve, 750));
     }

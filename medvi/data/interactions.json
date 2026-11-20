@@ -1,0 +1,295 @@
+{
+  "classes": {
+    "nsaid": ["ibuprofen", "diclofenac", "aceclofenac", "naproxen", "ketorolac", "etoricoxib", "nimesulide", "piroxicam", "mefenamic acid"],
+    "ace_arb": ["enalapril", "ramipril", "lisinopril", "perindopril", "losartan", "telmisartan", "olmesartan"],
+    "nitrate": ["isosorbide dinitrate", "isosorbide mononitrate", "nitroglycerin"],
+    "acid_binder_or_mineral": ["calcium", "iron", "antacid", "magnesium", "aluminium hydroxide"],
+    "fluoroquinolone": ["ciprofloxacin", "ofloxacin", "levofloxacin"],
+    "ssri": ["sertraline", "escitalopram", "fluoxetine"]
+  },
+  "default_advice_translations": {
+    "hi": "अपनी मर्ज़ी से कोई दवा बंद न करें और न ही बदलें। इन दवाओं को साथ लेने से पहले यह चेतावनी अपने डॉक्टर या फार्मासिस्ट को दिखाएँ।",
+    "te": "మీ అంతట మీరే ఏ మందునూ ఆపకండి లేదా మార్చకండి. ఈ మందులను కలిపి తీసుకునే ముందు ఈ హెచ్చరికను మీ డాక్టర్ లేదా ఫార్మసిస్ట్‌కు చూపించండి."
+  },
+  "interactions": [
+    {
+      "drug1": "warfarin", "drug2": "aspirin", "severity": "major",
+      "risk": "Both thin the blood. Together they can cause serious bleeding.",
+      "risk_translations": {
+        "hi": "दोनों दवाएँ खून के थक्के बनने को कम करती हैं। साथ लेने पर गंभीर खून बह सकता है।",
+        "te": "రెండు మందులూ రక్తం గడ్డకట్టడాన్ని తగ్గిస్తాయి. కలిపి తీసుకుంటే తీవ్రమైన రక్తస్రావం కావచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "nsaid", "severity": "major",
+      "risk": "Pain medicines of the NSAID type (like ibuprofen or diclofenac) together with warfarin can cause serious bleeding.",
+      "risk_translations": {
+        "hi": "ibuprofen या diclofenac जैसी NSAID दर्द की दवाएँ warfarin के साथ लेने पर गंभीर खून बह सकता है।",
+        "te": "ibuprofen లేదా diclofenac వంటి NSAID నొప్పి మందులను warfarin తో కలిపి తీసుకుంటే తీవ్రమైన రక్తస్రావం కావచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "paracetamol", "severity": "moderate",
+      "risk": "Regular daily use of paracetamol can strengthen warfarin's effect. The doctor may need to check blood tests (INR) more often.",
+      "risk_translations": {
+        "hi": "रोज़ paracetamol लेने से warfarin का असर बढ़ सकता है। डॉक्टर को खून की जाँच (INR) ज़्यादा बार करनी पड़ सकती है।",
+        "te": "రోజూ paracetamol తీసుకుంటే warfarin ప్రభావం పెరగవచ్చు. డాక్టర్ రక్త పరీక్ష (INR) మరింత తరచుగా చేయించవలసి రావచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "aspirin", "drug2": "nsaid", "severity": "moderate",
+      "risk": "Together they raise the chance of stomach bleeding, and ibuprofen can weaken aspirin's heart-protecting effect.",
+      "risk_translations": {
+        "hi": "साथ लेने से पेट में खून बहने का खतरा बढ़ता है। ibuprofen से दिल की रक्षा करने वाला aspirin का असर कम हो सकता है।",
+        "te": "కలిపి తీసుకుంటే కడుపులో రక్తస్రావం ప్రమాదం పెరుగుతుంది. గుండెను కాపాడే aspirin ప్రభావాన్ని ibuprofen తగ్గించవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "aspirin", "drug2": "clopidogrel", "severity": "moderate",
+      "risk": "Both reduce clotting, so bleeding risk goes up. Heart doctors sometimes prescribe this pair on purpose, so confirm with the doctor instead of stopping.",
+      "risk_translations": {
+        "hi": "दोनों दवाएँ खून के थक्के बनने को कम करती हैं, इसलिए खून बहने का खतरा बढ़ता है। दिल के डॉक्टर कभी-कभी इन्हें जानबूझकर साथ देते हैं। दवा बंद करने के बजाय डॉक्टर से पुष्टि करें।",
+        "te": "రెండు మందులూ రక్తం గడ్డకట్టడాన్ని తగ్గిస్తాయి కాబట్టి రక్తస్రావం ప్రమాదం పెరుగుతుంది. గుండె డాక్టర్లు కొన్నిసార్లు ఈ రెండింటినీ కావాలనే ఇస్తారు. ఆపకుండా డాక్టర్‌తో నిర్ధారించుకోండి."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "clopidogrel", "drug2": "omeprazole", "severity": "moderate",
+      "risk": "Omeprazole may reduce how well clopidogrel works. Doctors often choose a different acid medicine such as pantoprazole.",
+      "risk_translations": {
+        "hi": "omeprazole से clopidogrel का असर कम हो सकता है। डॉक्टर अक्सर pantoprazole जैसी दूसरी एसिड की दवा चुनते हैं।",
+        "te": "omeprazole వల్ల clopidogrel ప్రభావం తగ్గవచ్చు. డాక్టర్లు తరచూ pantoprazole వంటి మరో కడుపులో ఆమ్లాన్ని తగ్గించే మందును ఎంచుకుంటారు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "clopidogrel", "drug2": "esomeprazole", "severity": "moderate",
+      "risk": "Esomeprazole may reduce how well clopidogrel works. Ask the doctor about an alternative.",
+      "risk_translations": {
+        "hi": "esomeprazole से clopidogrel का असर कम हो सकता है। दूसरी दवा के बारे में डॉक्टर से पूछें।",
+        "te": "esomeprazole వల్ల clopidogrel ప్రభావం తగ్గవచ్చు. బదులుగా ఏ మందు వాడాలో డాక్టర్‌ను అడగండి."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "simvastatin", "drug2": "clarithromycin", "severity": "major",
+      "risk": "This can raise simvastatin to a dangerous level and damage muscles.",
+      "risk_translations": {
+        "hi": "इससे शरीर में simvastatin की मात्रा खतरनाक स्तर तक बढ़ सकती है और मांसपेशियों को नुकसान हो सकता है।",
+        "te": "దీనివల్ల శరీరంలో simvastatin ప్రమాదకర స్థాయికి పెరిగి కండరాలకు హాని కలగవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "atorvastatin", "drug2": "clarithromycin", "severity": "moderate",
+      "risk": "This can raise atorvastatin levels and increase the risk of muscle pain and damage.",
+      "risk_translations": {
+        "hi": "इससे शरीर में atorvastatin की मात्रा बढ़ सकती है और मांसपेशियों में दर्द व नुकसान का खतरा बढ़ सकता है।",
+        "te": "దీనివల్ల శరీరంలో atorvastatin స్థాయి పెరిగి కండరాల నొప్పి, కండరాలకు హాని కలిగే ప్రమాదం పెరగవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "simvastatin", "drug2": "amlodipine", "severity": "moderate",
+      "risk": "Amlodipine can raise simvastatin levels. The simvastatin dose usually needs to be limited by the doctor.",
+      "risk_translations": {
+        "hi": "amlodipine से शरीर में simvastatin की मात्रा बढ़ सकती है। आम तौर पर डॉक्टर को simvastatin की खुराक सीमित रखनी पड़ती है।",
+        "te": "amlodipine వల్ల శరీరంలో simvastatin స్థాయి పెరగవచ్చు. సాధారణంగా డాక్టర్ simvastatin మోతాదును పరిమితం చేయవలసి ఉంటుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "sildenafil", "drug2": "nitrate", "severity": "major",
+      "risk": "Together they can cause a sudden, dangerous drop in blood pressure.",
+      "risk_translations": {
+        "hi": "साथ लेने से ब्लड प्रेशर अचानक खतरनाक रूप से गिर सकता है।",
+        "te": "కలిపి తీసుకుంటే రక్తపోటు ఒక్కసారిగా ప్రమాదకరంగా పడిపోవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "ace_arb", "drug2": "spironolactone", "severity": "moderate",
+      "risk": "Together they can push potassium in the blood too high. Blood tests are needed.",
+      "risk_translations": {
+        "hi": "साथ लेने से खून में पोटैशियम बहुत ज़्यादा बढ़ सकता है। खून की जाँच ज़रूरी है।",
+        "te": "కలిపి తీసుకుంటే రక్తంలో పొటాషియం చాలా ఎక్కువ కావచ్చు. రక్త పరీక్షలు అవసరం."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "ace_arb", "drug2": "nsaid", "severity": "moderate",
+      "risk": "Together they can harm the kidneys and make the blood pressure medicine work less well.",
+      "risk_translations": {
+        "hi": "साथ लेने से गुर्दों को नुकसान हो सकता है और ब्लड प्रेशर की दवा का असर कम हो सकता है।",
+        "te": "కలిపి తీసుకుంటే మూత్రపిండాలకు హాని కలగవచ్చు. రక్తపోటు మందు ప్రభావం కూడా తగ్గవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "digoxin", "drug2": "clarithromycin", "severity": "major",
+      "risk": "This can raise digoxin to toxic levels, which can affect the heart.",
+      "risk_translations": {
+        "hi": "इससे शरीर में digoxin ज़हरीले स्तर तक बढ़ सकता है और दिल पर बुरा असर पड़ सकता है।",
+        "te": "దీనివల్ల శరీరంలో digoxin విషపూరిత స్థాయికి పెరిగి గుండెకు హాని కలిగించవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "digoxin", "drug2": "furosemide", "severity": "moderate",
+      "risk": "Furosemide can lower potassium, which makes digoxin side effects on the heart more likely.",
+      "risk_translations": {
+        "hi": "furosemide से पोटैशियम कम हो सकता है। इससे दिल पर digoxin के बुरे असर का खतरा बढ़ता है।",
+        "te": "furosemide వల్ల పొటాషియం తగ్గవచ్చు. దీంతో గుండెపై digoxin దుష్ప్రభావాల ప్రమాదం పెరుగుతుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "tramadol", "drug2": "ssri", "severity": "major",
+      "risk": "Together they can cause serotonin syndrome (agitation, fast heartbeat, fever) and raise the seizure risk.",
+      "risk_translations": {
+        "hi": "साथ लेने से serotonin syndrome हो सकता है, जिसमें बेचैनी, तेज़ धड़कन और बुखार होता है। दौरे पड़ने का खतरा भी बढ़ता है।",
+        "te": "కలిపి తీసుకుంటే serotonin syndrome రావచ్చు. ఇందులో ఆందోళన, వేగమైన గుండె చప్పుడు, జ్వరం ఉంటాయి. మూర్ఛ వచ్చే ప్రమాదం కూడా పెరుగుతుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "fluoroquinolone", "drug2": "acid_binder_or_mineral", "severity": "moderate",
+      "risk": "Calcium, iron or antacids stop the body from absorbing ciprofloxacin. Keep a gap of several hours; ask the pharmacist for exact timing.",
+      "risk_translations": {
+        "hi": "calcium, iron या antacid से ciprofloxacin जैसी इन एंटीबायोटिक दवाओं का शरीर में पहुँचना कम हो जाता है। कई घंटों का अंतर रखें; सही समय फार्मासिस्ट से पूछें।",
+        "te": "calcium, iron లేదా antacid వల్ల ciprofloxacin వంటి ఈ యాంటీబయాటిక్ మందులు శరీరంలోకి తక్కువగా చేరుతాయి. కొన్ని గంటల విరామం ఉంచండి; ఖచ్చితమైన సమయాన్ని ఫార్మసిస్ట్‌ను అడగండి."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "levothyroxine", "drug2": "acid_binder_or_mineral", "severity": "moderate",
+      "risk": "Calcium, iron or antacids reduce absorption of levothyroxine. Keep a gap of about 4 hours between them.",
+      "risk_translations": {
+        "hi": "calcium, iron या antacid से levothyroxine का शरीर में पहुँचना कम हो जाता है। इनके बीच लगभग 4 घंटे का अंतर रखें।",
+        "te": "calcium, iron లేదా antacid వల్ల levothyroxine శరీరంలోకి తక్కువగా చేరుతుంది. వీటి మధ్య సుమారు 4 గంటల విరామం ఉంచండి."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "clopidogrel", "severity": "major",
+      "risk": "Both reduce clotting. Together they can cause serious bleeding.",
+      "risk_translations": {
+        "hi": "दोनों दवाएँ खून के थक्के बनने को कम करती हैं। साथ लेने पर गंभीर खून बह सकता है।",
+        "te": "రెండు మందులూ రక్తం గడ్డకట్టడాన్ని తగ్గిస్తాయి. కలిపి తీసుకుంటే తీవ్రమైన రక్తస్రావం కావచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "metronidazole", "severity": "major",
+      "risk": "Metronidazole can make warfarin much stronger and cause serious bleeding. Blood tests (INR) are needed.",
+      "risk_translations": {
+        "hi": "metronidazole से warfarin का असर बहुत बढ़ सकता है और गंभीर खून बह सकता है। खून की जाँच (INR) ज़रूरी है।",
+        "te": "metronidazole వల్ల warfarin ప్రభావం చాలా పెరిగి తీవ్రమైన రక్తస్రావం కావచ్చు. రక్త పరీక్షలు (INR) అవసరం."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "fluconazole", "severity": "major",
+      "risk": "Fluconazole can make warfarin much stronger and cause serious bleeding. Blood tests (INR) are needed.",
+      "risk_translations": {
+        "hi": "fluconazole से warfarin का असर बहुत बढ़ सकता है और गंभीर खून बह सकता है। खून की जाँच (INR) ज़रूरी है।",
+        "te": "fluconazole వల్ల warfarin ప్రభావం చాలా పెరిగి తీవ్రమైన రక్తస్రావం కావచ్చు. రక్త పరీక్షలు (INR) అవసరం."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "warfarin", "drug2": "fluoroquinolone", "severity": "moderate",
+      "risk": "These antibiotics can make warfarin stronger. Blood tests (INR) may need checking.",
+      "risk_translations": {
+        "hi": "इन एंटीबायोटिक दवाओं से warfarin का असर बढ़ सकता है। खून की जाँच (INR) की ज़रूरत पड़ सकती है।",
+        "te": "ఈ యాంటీబయాటిక్ మందుల వల్ల warfarin ప్రభావం పెరగవచ్చు. రక్త పరీక్షలు (INR) చేయించవలసి రావచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "clopidogrel", "drug2": "nsaid", "severity": "moderate",
+      "risk": "Together they raise the chance of bleeding in the stomach and elsewhere in the body.",
+      "risk_translations": {
+        "hi": "साथ लेने से पेट और शरीर के दूसरे हिस्सों में खून बहने का खतरा बढ़ता है।",
+        "te": "కలిపి తీసుకుంటే కడుపులోనూ శరీరంలోని ఇతర భాగాల్లోనూ రక్తస్రావం ప్రమాదం పెరుగుతుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "nsaid", "drug2": "prednisolone", "severity": "moderate",
+      "risk": "Together they raise the chance of stomach ulcers and bleeding.",
+      "risk_translations": {
+        "hi": "साथ लेने से पेट में छाले और खून बहने का खतरा बढ़ता है।",
+        "te": "కలిపి తీసుకుంటే కడుపులో పుండ్లు, రక్తస్రావం ప్రమాదం పెరుగుతుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "methotrexate", "drug2": "nsaid", "severity": "major",
+      "risk": "NSAID pain medicines can raise methotrexate to harmful levels in the body.",
+      "risk_translations": {
+        "hi": "NSAID दर्द की दवाओं से शरीर में methotrexate हानिकारक स्तर तक बढ़ सकता है।",
+        "te": "NSAID నొప్పి మందుల వల్ల శరీరంలో methotrexate హానికర స్థాయికి పెరగవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "lithium", "drug2": "nsaid", "severity": "major",
+      "risk": "NSAID pain medicines can raise lithium to harmful levels in the body.",
+      "risk_translations": {
+        "hi": "NSAID दर्द की दवाओं से शरीर में lithium हानिकारक स्तर तक बढ़ सकता है।",
+        "te": "NSAID నొప్పి మందుల వల్ల శరీరంలో lithium హానికర స్థాయికి పెరగవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "lithium", "drug2": "ace_arb", "severity": "moderate",
+      "risk": "These blood pressure medicines can raise lithium levels. Blood tests are needed.",
+      "risk_translations": {
+        "hi": "ब्लड प्रेशर की इन दवाओं से शरीर में lithium की मात्रा बढ़ सकती है। खून की जाँच ज़रूरी है।",
+        "te": "ఈ రక్తపోటు మందుల వల్ల శరీరంలో lithium స్థాయి పెరగవచ్చు. రక్త పరీక్షలు అవసరం."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "ssri", "drug2": "nsaid", "severity": "moderate",
+      "risk": "Together they raise the chance of bleeding, especially in the stomach.",
+      "risk_translations": {
+        "hi": "साथ लेने से खून बहने का खतरा बढ़ता है, खास तौर पर पेट में।",
+        "te": "కలిపి తీసుకుంటే రక్తస్రావం ప్రమాదం పెరుగుతుంది, ముఖ్యంగా కడుపులో."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "ssri", "drug2": "aspirin", "severity": "moderate",
+      "risk": "Together they raise the chance of bleeding.",
+      "risk_translations": {
+        "hi": "साथ लेने से खून बहने का खतरा बढ़ता है।",
+        "te": "కలిపి తీసుకుంటే రక్తస్రావం ప్రమాదం పెరుగుతుంది."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "domperidone", "drug2": "clarithromycin", "severity": "major",
+      "risk": "Together they can cause a dangerous heart rhythm problem.",
+      "risk_translations": {
+        "hi": "साथ लेने से दिल की धड़कन खतरनाक रूप से अनियमित हो सकती है।",
+        "te": "కలిపి తీసుకుంటే గుండె చప్పుడు ప్రమాదకరంగా క్రమం తప్పవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    },
+    {
+      "drug1": "allopurinol", "drug2": "azathioprine", "severity": "major",
+      "risk": "Allopurinol can raise azathioprine to harmful levels and damage blood cells.",
+      "risk_translations": {
+        "hi": "allopurinol से शरीर में azathioprine हानिकारक स्तर तक बढ़ सकता है और खून की कोशिकाओं को नुकसान हो सकता है।",
+        "te": "allopurinol వల్ల శరీరంలో azathioprine హానికర స్థాయికి పెరిగి రక్త కణాలకు హాని కలగవచ్చు."
+      },
+      "default_advice": "Do not stop or change any medicine on your own. Show this warning to your doctor or pharmacist before taking these together."
+    }
+  ]
+}

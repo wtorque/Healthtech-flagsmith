@@ -1,0 +1,96 @@
+# MediSamajh (working name)
+
+A privacy-first helper that explains medical lab reports and prescriptions in
+simple **English, Hindi and Telugu**, and warns about risky medicine
+combinations. Built for rural and elderly patients in India who cannot read
+English medical terms.
+
+> Not a medical device and not medical advice. It explains; it never diagnoses.
+
+## How it works
+
+1. **Upload**: photo or text PDF of a report or prescription (or a built-in sample).
+2. **Read**: OCR runs **in the browser** (tesseract.js). The photo never leaves the phone.
+3. **Protect**: names, phone numbers, Aadhaar, PAN, email, address, PIN and date
+   of birth are masked **in the browser**. The user sees original vs. masked text.
+4. **Explain**: only the masked text goes to the server, which masks it again
+   and asks an LLM (Gemini) for a simple explanation: summary, test results,
+   "when to see a doctor", questions for the doctor, and what each medicine is for.
+
+**Medicine safety** runs in the browser too: brand names (e.g. Dolo, Ecosprin,
+Warf) are matched to generics with typo tolerance and checked pair by pair
+against `data/interactions.json`. The AI never decides whether an interaction
+exists or how serious it is; it may only translate the fixed warning text.
+
+## Privacy and safety rules
+
+- No login, no database, nothing stored. The server keeps a short-lived
+  in-memory cache (15 min) of masked explanations only, to save AI cost.
+- The server has no request logging, so medical text never reaches logs.
+- OCR engine and model are served by this app (`/ocr`), no third-party CDN.
+- AI output is schema-checked; severity and English warning text are pinned
+  to the reference file.
+- `/api/explain` is rate limited per visitor (30 requests / 10 minutes).
+
+## Run locally
+
+Needs Node.js 20+.
+
+```bash
+npm install
+npm run dev:demo      # offline demo mode, no AI key needed
+```
+
+Open http://localhost:5000. For real AI explanations, copy `.env.example` to
+`.env` and set `GEMINI_API_KEY`, then run `npm run dev`.
+
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Your Google Gemini API key (Google AI Studio). |
+| `AI_INTEGRATIONS_GEMINI_API_KEY`, `AI_INTEGRATIONS_GEMINI_BASE_URL` | Set automatically by Replit AI Integrations. |
+| `GEMINI_MODEL` | Model name. Default `gemini-3.8-flash`. |
+| `LLM_PROVIDER=mock` | Demo mode: fixed sample explanations, no AI cost, shown with a banner. |
+| `PORT` | Default `5000`. |
+
+## Build and deploy
+
+```bash
+npm run build   # browser app -> dist/public, server -> dist/server.mjs
+npm start       # serves everything on one port
+```
+
+Works on any Node host (Replit, Render, Railway, a VPS). On Replit, `.replit`
+already sets the build and run commands; turn on AI Integrations for Gemini.
+
+## Tests
+
+```bash
+npm test          # privacy masking, medicine matching, interaction rules, AI output checks
+npm run typecheck
+```
+
+## Project structure
+
+```
+src/            browser app (React + Tailwind)
+  lib/privacy.ts          personal-detail masking
+  lib/medicine-safety.ts  brand matching and interaction checks
+  lib/read-file.ts        OCR and PDF text extraction
+  lib/i18n.ts             all UI text in English, Hindi, Telugu
+  pages/home.tsx          the 4-step screen
+server/         Express server: /api/explain, /data, static files
+  explain.ts              LLM call, validation, cache
+  demo.ts                 offline demo explanations
+shared/schema.ts  request/response contract (zod)
+data/           medicine reference files (see data/README.md)
+tests/          unit tests (vitest)
+```
+
+## Known limitations
+
+- **Medicine data is a small, unreviewed starter list** (123 brands, 31 rules).
+  It must be replaced with pharmacist-reviewed, commercially licensed data
+  before real use. See `data/README.md`.
+- OCR reads English print only; handwriting and Hindi/Telugu print are not supported yet.
+- Hindi and Telugu text has not yet been reviewed by native speakers.
+- Masking is rule-based and can miss details; users are asked to check it.

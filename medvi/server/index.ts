@@ -1,0 +1,97 @@
+// One server for everything: the web app, /data reference files and /api/explain.
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { ExplainBody } from '../shared/schema';
+import { explain, MODEL, providerName } from './explain';
+import { rateLimit } from './rate-limit';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const port = Number(process.env.PORT) || 5000;
+const isProd = process.env.NODE_ENV === 'production';
+
+const app = express();
+const server = http.createServer(app);
+app.disable('x-powered-by');
+// Hosting platforms (Replit, Render, etc.) sit behind one proxy hop.
+app.set('trust proxy', 1);
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  next();
+});
+
+// Deliberately no request logger: medical text, query strings, filenames and
+// provider errors never enter application logs.
+app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+app.use(express.json({ limit: '100kb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', ai: providerName() });
+});
+
+app.post('/api/explain', rateLimit({ windowMs: 10 * 60 * 1000, max: 30 }), async (req, res): Promise<void> => {
+  const parsed = ExplainBody.safeParse(req.body);
+  req.body = undefined;
+  if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
+  try {
+    const result = await explain(parsed.data);
+    res.setHeader('X-Explanation-Cache', result.cached ? 'HIT' : 'MISS');
+    res.json(result.response);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status: Record<string, number> = { BUSY: 429, TIMEOUT: 504, AI_NOT_CONFIGURED: 503 };
+    res.status(status[reason] ?? 503).json({ error: reason in status ? reason : 'EXPLANATION_UNAVAILABLE' });
+  }
+});
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'NOT_FOUND' }); });
+
+app.use('/data', express.static(path.join(root, 'data'), {
+  etag: false, maxAge: 0, index: false,
+  setHeaders: res => res.setHeader('Cache-Control', 'no-store'),
+}));
+
+if (isProd) {
+  // Always revalidate the worker and entry HTML across deployments.
+  app.use((req, res, next) => {
+    if (['/sw.js', '/', '/index.html', '/manifest.webmanifest'].includes(req.path)) res.setHeader('Cache-Control', 'no-cache');
+    next();
+  });
+  app.use(express.static(path.join(root, 'dist/public')));
+  app.get('/{*splat}', (_req, res) => { res.sendFile(path.join(root, 'dist/public/index.html')); });
+} else {
+  // Serve the OCR model as-is. Vite would add `Content-Encoding: gzip` to the
+  // .gz model file, the browser would unzip it, and Tesseract would then fail.
+  app.use('/ocr', express.static(path.join(root, 'public/ocr'), { index: false }));
+  const { createServer } = await import('vite');
+  const vite = await createServer({
+    configFile: path.join(root, 'vite.config.ts'),
+    server: { middlewareMode: true, hmr: { server } },
+    appType: 'custom',
+  });
+  app.use(vite.middlewares);
+  app.get('/{*splat}', async (req, res, next) => {
+    try {
+      const template = await fs.readFile(path.join(root, 'index.html'), 'utf8');
+      res.status(200).type('html').send(await vite.transformIndexHtml(req.originalUrl, template));
+    } catch { next(new Error('PAGE_UNAVAILABLE')); }
+  });
+}
+
+app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (res.headersSent) return;
+  res.status(err.status === 413 ? 413 : 500).json({ error: err.status === 413 ? 'REQUEST_TOO_LARGE' : 'SERVICE_UNAVAILABLE' });
+});
+
+server.listen(port, '0.0.0.0', () => {
+  const ai = providerName();
+  console.log(`App listening on port ${port} (${isProd ? 'production' : 'development'})`);
+  console.log(ai === 'none'
+    ? 'AI: not configured. Set GEMINI_API_KEY, use Replit AI Integrations, or LLM_PROVIDER=mock.'
+    : `AI: ${ai}${ai === 'demo' ? ' (fixed sample explanations)' : ` (model ${MODEL})`}`);
+});

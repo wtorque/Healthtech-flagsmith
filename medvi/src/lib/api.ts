@@ -1,0 +1,24 @@
+// Browser client for the single server endpoint.
+import type { ApiErrorCode, ExplainBody, ExplainResponse } from '../../shared/schema';
+
+export class ApiError extends Error {
+  constructor(public code: ApiErrorCode | 'NETWORK') { super(code); }
+}
+
+export async function explainReport(body: ExplainBody, signal: AbortSignal): Promise<ExplainResponse> {
+  let res: Response;
+  try {
+    res = await fetch('/api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (e) {
+    if (signal.aborted) throw e;
+    throw new ApiError('NETWORK');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError((data?.error as ApiErrorCode) || 'EXPLANATION_UNAVAILABLE');
+  return data as ExplainResponse;
+}

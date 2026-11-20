@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "MediSamajh",
+  "short_name": "MediSamajh",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#206A59",
+  "background_color": "#F5F2E9",
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

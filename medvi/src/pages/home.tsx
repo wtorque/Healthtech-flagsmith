@@ -11,6 +11,8 @@ import { readFile } from '@/lib/read-file';
 import { SAMPLE_REPORT, SAMPLE_PRESCRIPTION } from '@/lib/samples';
 import { ApiError, explainReport } from '@/lib/api';
 import { APP_NAME } from '@/lib/brand';
+import { useFlags, useFlagsmith, useExperiment } from '@flagsmith/flagsmith/react';
+import { FLAG, LAYOUT, EVENT } from '@/lib/flags';
 
 type Reference = Awaited<ReturnType<typeof loadReference>>;
 type Step = 0 | 1 | 2 | 3;
@@ -109,6 +111,16 @@ export default function Home() {
   const fileRef = useRef<HTMLInputElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const voice = useVoice(lang);
+  const flagsmith = useFlagsmith();
+  const liveFlags = useFlags([FLAG.aiEnabled]);
+  const aiEnabled = liveFlags[FLAG.aiEnabled]?.enabled !== false;
+  const aiEnabledRef = useRef(aiEnabled);
+  aiEnabledRef.current = aiEnabled;
+  // Counts a tap (event name only, never report content) for the A/B experiment.
+  const onDoctorSummary = () => {
+    flagsmith.trackEvent(EVENT.doctorSummary);
+    window.print();
+  };
 
   useEffect(() => {
     let alive = true;
@@ -138,6 +150,12 @@ export default function Home() {
     abortRef.current = ctrl;
     let timedOut = false;
     const timer = window.setTimeout(() => { timedOut = true; ctrl.abort(); }, 65000);
+    if (!aiEnabledRef.current) {
+      // Operational kill switch (Flagsmith). The medicine safety check still runs.
+      window.clearTimeout(timer);
+      setResult(null); setExplainError('aiPaused'); setPending(false);
+      return;
+    }
     setResult(null); setExplainError(null); setPending(true);
     try {
       const res = await explainReport({ maskedText, language, medicines: meds, interactions: inter.map(toWire) }, ctrl.signal);
@@ -207,7 +225,7 @@ export default function Home() {
 
   return (
     <div className="relative z-10 min-h-[100dvh]">
-      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck className="h-6 w-6" /></div>
@@ -227,7 +245,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6">
+      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 print:hidden">
         <div ref={topRef} className="scroll-mt-24" />
         <section className="rise mb-6">
           <h1 className="font-display text-[2rem] font-bold leading-tight text-foreground md:text-5xl">{t.tagline}</h1>
@@ -382,7 +400,7 @@ export default function Home() {
             {explainError && !pending && (
               <div role="alert" className={`${card} flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between`} data-testid="text-explain-error">
                 <p className="flex gap-3 text-lg font-semibold text-[#7A4E00]"><AlertTriangle className="h-6 w-6 shrink-0" />{t.errors[explainError]}</p>
-                {explainError !== 'notConfigured' && (
+                {explainError !== 'notConfigured' && explainError !== 'aiPaused' && (
                   <button className={btnPrimary} onClick={() => explainNow()} data-testid="button-retry"><RefreshCw className="h-5 w-5" />{t.retry}</button>
                 )}
               </div>
@@ -390,12 +408,7 @@ export default function Home() {
 
             {result && !pending && (
               <>
-                <div className={`${card} p-5 md:p-6`}>
-                  <h3 className="text-base font-bold uppercase tracking-wide text-primary">{t.summary}</h3>
-                  <p className="mt-2 text-xl leading-relaxed" data-testid="text-summary">{result.summary}</p>
-                </div>
-
-                <UrgencyCard level={result.urgency.level} title={t.urgency} label={t.urgencyLevel[result.urgency.level]} reason={result.urgency.reason} />
+                <ResultLead result={result} t={t} onDoctorSummary={onDoctorSummary} />
 
                 {result.findings.length > 0 && (
                   <div className={`${card} p-5 md:p-6`}>
@@ -461,7 +474,8 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="border-t border-border bg-muted/60 px-4 py-6 text-center">
+      {result && <DoctorSummaryPrint result={result} t={t} lang={lang} medicines={medicines} interactions={interactions} />}
+      <footer className="border-t border-border bg-muted/60 px-4 py-6 text-center print:hidden">
         <p className="text-lg font-bold" data-testid="text-footer">{t.footer}</p>
         <p className="mt-1 text-base text-muted-foreground">{t.disclaimer}</p>
       </footer>
@@ -554,5 +568,88 @@ function SafetySection({ t, lang, refState, refIsEmpty, medicines, interactions,
         </div>
       )}
     </div>
+  );
+}
+
+// The A/B experiment: the same two cards in a different order. Only the order
+// differs, so any change in taps on "Summary for my doctor" is caused by it.
+function ResultLead({ result, t, onDoctorSummary }: { result: ExplainResponse; t: Dict; onDoctorSummary: () => void }) {
+  // Records one exposure when this renders, i.e. when the visitor really sees the result.
+  const flag = useExperiment(FLAG.layout);
+  const urgencyFirst = flag?.value === LAYOUT.urgencyFirst;
+  const summary = (
+    <div key="summary" className={`${card} p-5 md:p-6`}>
+      <h3 className="text-base font-bold uppercase tracking-wide text-primary">{t.summary}</h3>
+      <p className="mt-2 text-xl leading-relaxed" data-testid="text-summary">{result.summary}</p>
+    </div>
+  );
+  const urgency = (
+    <UrgencyCard key="urgency" level={result.urgency.level} title={t.urgency} label={t.urgencyLevel[result.urgency.level]} reason={result.urgency.reason} />
+  );
+  return (
+    <div className="space-y-4" data-testid="result-lead" data-variant={urgencyFirst ? LAYOUT.urgencyFirst : LAYOUT.summaryFirst}>
+      {urgencyFirst ? [urgency, summary] : [summary, urgency]}
+      <button className={`${btnPrimary} w-full`} onClick={onDoctorSummary} data-testid="button-doctor-summary">
+        <FileText className="h-6 w-6" />{t.summaryForDoctor}
+      </button>
+    </div>
+  );
+}
+
+// A one-page print version, shown only when printing or saving as PDF.
+// It holds the explanation and local warnings, never the original personal details.
+function DoctorSummaryPrint({ result, t, lang, medicines, interactions }: {
+  result: ExplainResponse; t: Dict; lang: Lang; medicines: Medicine[]; interactions: LocalInteraction[];
+}) {
+  const date = new Date().toLocaleDateString(speechLang[lang]);
+  const h2 = 'mt-5 text-lg font-bold';
+  return (
+    <section className="hidden p-6 text-black print:block" data-testid="print-doctor-summary">
+      <h1 className="font-display text-3xl font-bold">{t.doctorSummaryTitle}</h1>
+      <p className="mt-1 text-base">{APP_NAME} · {date}</p>
+      <p className="mt-1 text-sm">{t.doctorSummaryNote}</p>
+      <h2 className={h2}>{t.summary}</h2>
+      <p>{result.summary}</p>
+      <h2 className={h2}>{t.urgency}</h2>
+      <p><b>{t.urgencyLevel[result.urgency.level]}.</b> {result.urgency.reason}</p>
+      {result.findings.length > 0 && (
+        <>
+          <h2 className={h2}>{t.findings}</h2>
+          <table className="mt-1 w-full border-collapse text-sm">
+            <tbody>
+              {result.findings.map((f, i) => (
+                <tr key={i} className="border-b border-gray-400">
+                  <td className="py-1 pr-2 font-semibold">{f.test}</td>
+                  <td className="py-1 pr-2">{f.value}</td>
+                  <td className="py-1 pr-2">{f.range}</td>
+                  <td className="py-1">{t.status[f.status]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {medicines.length > 0 && (
+        <>
+          <h2 className={h2}>{t.medicines}</h2>
+          <ul className="list-disc pl-5">
+            {medicines.map((m, i) => <li key={i} className="capitalize">{m.name}{m.generic && m.generic.toLowerCase() !== m.name.toLowerCase() ? ` (${m.generic})` : ''}</li>)}
+          </ul>
+        </>
+      )}
+      {interactions.length > 0 && (
+        <>
+          <h2 className={h2}>{t.safety}</h2>
+          <ul className="list-disc pl-5">
+            {interactions.map((it) => (
+              <li key={it.id}><b className="capitalize">{it.medicines.join(' + ')}</b> ({it.severity === 'major' ? t.major : t.moderate}): {warningText(it, lang).risk}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h2 className={h2}>{t.questions}</h2>
+      <ol className="list-decimal pl-5">{result.questions_for_doctor.map((q, i) => <li key={i}>{q}</li>)}</ol>
+      <p className="mt-6 text-sm">{t.disclaimer}</p>
+    </section>
   );
 }

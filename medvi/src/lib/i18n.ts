@@ -58,6 +58,9 @@ const en = {
   startOver: 'Start over',
   retry: 'Try again',
   disclaimer: 'This is only to help you understand. It is not medical advice. Please confirm with your doctor.',
+  summaryForDoctor: 'Summary for my doctor',
+  doctorSummaryTitle: 'Summary for my doctor',
+  doctorSummaryNote: 'Made from a report you uploaded. Personal details were removed. This is not medical advice.',
   demoMode: 'Demo mode: this explanation is a fixed sample, not written by the AI for your report.',
   privacyTitle: 'How your privacy is protected',
   privacy: [
@@ -65,6 +68,7 @@ const en = {
     'Rules hide personal details before sending. Rules can miss details: check the masked text and remove anything personal before continuing.',
     'Only the masked text and the medicine names and warnings found on your device go to the AI.',
     'No login, no database. Your photo and original text are never stored. To save cost, the server keeps the masked explanation in temporary memory for up to 15 minutes, never on disk.',
+    'We count anonymous button taps (no report text, no names) to improve the app.',
   ],
   footer: 'Prototype, not medical advice.',
   errors: {
@@ -78,6 +82,7 @@ const en = {
     network: 'The explanation service could not be reached. Please try again, or reload the page.',
     busy: 'Too many people are using this right now. Please wait a minute and try again.',
     notConfigured: 'The explanation service is not set up on this server yet. Your medicine safety check below still works.',
+    aiPaused: 'The explanation service is paused for now. Your medicine safety check below still works.',
   },
   languageLabel: 'Language',
 };
@@ -141,6 +146,9 @@ const hi: Dict = {
   startOver: 'फिर से शुरू करें',
   retry: 'फिर से कोशिश करें',
   disclaimer: 'यह केवल समझने में मदद के लिए है। यह चिकित्सा सलाह नहीं है। कृपया अपने डॉक्टर से पुष्टि करें।',
+  summaryForDoctor: 'डॉक्टर के लिए सारांश',
+  doctorSummaryTitle: 'डॉक्टर के लिए सारांश',
+  doctorSummaryNote: 'यह आपकी डाली हुई रिपोर्ट से बना है। निजी जानकारी हटा दी गई है। यह चिकित्सा सलाह नहीं है।',
   demoMode: 'डेमो मोड: यह व्याख्या एक तय नमूना है, AI ने आपकी रिपोर्ट के लिए नहीं लिखी।',
   privacyTitle: 'आपकी निजता कैसे सुरक्षित है',
   privacy: [
@@ -148,6 +156,7 @@ const hi: Dict = {
     'नियम भेजने से पहले निजी जानकारी छिपाते हैं। कुछ जानकारी छूट सकती है: छिपाया हुआ टेक्स्ट जाँचें और आगे बढ़ने से पहले बची निजी जानकारी हटाएँ।',
     'AI को सिर्फ़ छिपाया हुआ टेक्स्ट और आपके फ़ोन पर मिली दवाओं के नाम व चेतावनियाँ जाती हैं।',
     'न लॉगिन, न डेटाबेस। आपकी फ़ोटो और असली टेक्स्ट कभी सेव नहीं होते। खर्च बचाने के लिए सर्वर छिपाई हुई व्याख्या को अधिकतम 15 मिनट अस्थायी मेमोरी में रखता है, डिस्क पर कभी नहीं।',
+    'हम ऐप सुधारने के लिए बटन दबने की गिनती (बिना नाम, बिना रिपोर्ट के टेक्स्ट) करते हैं।',
   ],
   footer: 'प्रोटोटाइप, चिकित्सा सलाह नहीं।',
   errors: {
@@ -161,6 +170,7 @@ const hi: Dict = {
     network: 'व्याख्या सेवा से संपर्क नहीं हो पाया। फिर कोशिश करें या पेज दोबारा लोड करें।',
     busy: 'अभी बहुत लोग इसे इस्तेमाल कर रहे हैं। एक मिनट रुककर फिर कोशिश करें।',
     notConfigured: 'इस सर्वर पर व्याख्या सेवा अभी चालू नहीं है। नीचे दवा सुरक्षा जाँच फिर भी काम करती है।',
+    aiPaused: 'व्याख्या सेवा अभी रुकी हुई है। नीचे दवा सुरक्षा जाँच फिर भी काम करती है।',
   },
   languageLabel: 'भाषा',
 };
@@ -222,6 +232,9 @@ const te: Dict = {
   startOver: 'మళ్లీ మొదలుపెట్టండి',
   retry: 'మళ్లీ ప్రయత్నించండి',
   disclaimer: 'ఇది అర్థం చేసుకోవడానికి సహాయం మాత్రమే. ఇది వైద్య సలహా కాదు. దయచేసి మీ డాక్టర్‌తో నిర్ధారించుకోండి.',
+  summaryForDoctor: 'డాక్టర్ కోసం సారాంశం',
+  doctorSummaryTitle: 'డాక్టర్ కోసం సారాంశం',
+  doctorSummaryNote: 'ఇది మీరు ఇచ్చిన రిపోర్ట్ నుండి తయారైంది. వ్యక్తిగత వివరాలు తొలగించబడ్డాయి. ఇది వైద్య సలహా కాదు.',
   demoMode: 'డెమో మోడ్: ఈ వివరణ ఒక స్థిర నమూనా, మీ రిపోర్ట్ కోసం AI రాసింది కాదు.',
   privacyTitle: 'మీ గోప్యత ఎలా రక్షించబడుతుంది',
   privacy: [
@@ -229,6 +242,7 @@ const te: Dict = {
     'నియమాలు పంపే ముందు వ్యక్తిగత వివరాలను దాచుతాయి. కొన్ని వివరాలు మిగలవచ్చు: దాచిన టెక్స్ట్‌ను తనిఖీ చేసి, ముందుకు వెళ్లే ముందు మిగిలిన వ్యక్తిగత వివరాలను తొలగించండి.',
     'AIకి దాచిన టెక్స్ట్, మీ పరికరంలో గుర్తించిన మందుల పేర్లు, హెచ్చరికలు మాత్రమే వెళ్తాయి.',
     'లాగిన్ లేదు, డేటాబేస్ లేదు. మీ ఫోటో, అసలు టెక్స్ట్ ఎప్పుడూ నిల్వ కావు. ఖర్చు తగ్గించడానికి సర్వర్ దాచిన వివరణను గరిష్ఠంగా 15 నిమిషాలు తాత్కాలిక మెమరీలో ఉంచుతుంది, డిస్క్‌లో కాదు.',
+    'యాప్‌ను మెరుగుపరచడానికి బటన్ నొక్కుల సంఖ్యను (పేర్లు లేవు, రిపోర్ట్ టెక్స్ట్ లేదు) లెక్కిస్తాము.',
   ],
   footer: 'ప్రోటోటైప్, వైద్య సలహా కాదు.',
   errors: {
@@ -242,6 +256,7 @@ const te: Dict = {
     network: 'వివరణ సేవను చేరుకోలేకపోయాము. మళ్లీ ప్రయత్నించండి లేదా పేజీని మళ్లీ లోడ్ చేయండి.',
     busy: 'ప్రస్తుతం చాలా మంది దీన్ని వాడుతున్నారు. ఒక నిమిషం ఆగి మళ్లీ ప్రయత్నించండి.',
     notConfigured: 'ఈ సర్వర్‌లో వివరణ సేవ ఇంకా సిద్ధం కాలేదు. కింద ఉన్న మందుల భద్రత తనిఖీ మాత్రం పనిచేస్తుంది.',
+    aiPaused: 'వివరణ సేవ ప్రస్తుతం ఆగి ఉంది. కింద ఉన్న మందుల భద్రత తనిఖీ మాత్రం పనిచేస్తుంది.',
   },
   languageLabel: 'భాష',
 };

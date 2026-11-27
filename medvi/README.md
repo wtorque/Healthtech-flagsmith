@@ -31,6 +31,10 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
   Success event: `doctor_summary_clicked`. Only the order of two cards changes.
 - **`ops_ai_paused`**: kill switch. Turn it ON to pause AI explanations; if the flag is missing the AI keeps running. The medicine safety check always keeps working.
 - **`release_symptom_chat`, `release_hospital_dashboard`, `release_report_compare`**: new features, off until released.
+- **Simulated traffic:** `npm run simulate -- --users 800` sends fake visitors (`sim_*`) through the same
+  experiment, with tap rates that the script itself chooses (12% vs 17%). The resulting "lift" is **built in
+  and is not evidence**. Say so wherever the numbers are shown. Inside a sandbox that forces an HTTPS proxy,
+  run it as `NODE_USE_ENV_PROXY=1 npm run simulate`.
 - If Flagsmith cannot be reached the app runs on the defaults in `flags.ts`.
 - `VITE_FLAGSMITH_ENVIRONMENT_KEY` overrides the (public) client-side environment key.
 

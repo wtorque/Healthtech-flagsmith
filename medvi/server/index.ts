@@ -51,6 +51,13 @@ app.post('/api/explain', rateLimit({ windowMs: 10 * 60 * 1000, max: 30 }), async
 });
 app.use('/api', (_req, res) => { res.status(404).json({ error: 'NOT_FOUND' }); });
 
+// The big brand list is stored gzipped; the browser unzips it transparently.
+app.get('/data/medicine_index.json', (_req, res) => {
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Encoding', 'gzip');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(root, 'data/medicine_index.json.gz'));
+});
 app.use('/data', express.static(path.join(root, 'data'), {
   etag: false, maxAge: 0, index: false,
   setHeaders: res => res.setHeader('Cache-Control', 'no-store'),

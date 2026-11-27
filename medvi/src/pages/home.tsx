@@ -6,7 +6,7 @@ import {
 import type { ExplainResponse, Interaction, Medicine } from '../../shared/schema';
 import { dictionaries, speechLang, type Lang, type ErrorKey } from '@/lib/i18n';
 import { protectText } from '@/lib/privacy';
-import { loadReference, detectMedicines, checkInteractions, referenceEmpty, warningText, type LocalInteraction } from '@/lib/medicine-safety';
+import { loadReference, loadMedicineIndex, detectMedicines, checkInteractions, referenceEmpty, warningText, type LocalInteraction, type MedicineIndex } from '@/lib/medicine-safety';
 import { readFile } from '@/lib/read-file';
 import { SAMPLE_REPORT, SAMPLE_PRESCRIPTION } from '@/lib/samples';
 import { ApiError, explainReport } from '@/lib/api';
@@ -102,6 +102,7 @@ export default function Home() {
   const [textError, setTextError] = useState(false);
   const [ref, setRef] = useState<Reference | null>(null);
   const [refState, setRefState] = useState<'loading' | 'ok' | 'failed'>('loading');
+  const [medIndex, setMedIndex] = useState<MedicineIndex | null>(null);
   const [result, setResult] = useState<ExplainResponse | null>(null);
   const [explainError, setExplainError] = useState<ErrorKey | null>(null);
   const [pending, setPending] = useState(false);
@@ -132,9 +133,17 @@ export default function Home() {
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
+  // The big brand list (about 0.7 MB) is fetched only once a report has been read.
+  useEffect(() => {
+    if (step < 1 || medIndex) return;
+    let alive = true;
+    loadMedicineIndex().then((i) => { if (alive && i) setMedIndex(i); });
+    return () => { alive = false; };
+  }, [step, medIndex]);
+
   const protection = useMemo(() => (step >= 2 && text.trim() ? protectText(text) : null), [step, text]);
   const medicines: Medicine[] = useMemo(
-    () => (protection && ref ? detectMedicines(protection.maskedText, ref) : []), [protection, ref]);
+    () => (protection && ref ? detectMedicines(protection.maskedText, ref, medIndex) : []), [protection, ref, medIndex]);
   const interactions: LocalInteraction[] = useMemo(
     () => (ref && medicines.length > 1 ? checkInteractions(medicines, ref) : []), [medicines, ref]);
   const refIsEmpty = ref ? referenceEmpty(ref) : true;

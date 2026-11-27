@@ -57,6 +57,29 @@ export async function loadReference(): Promise<Reference> {
   catch { throw new Error('REFERENCE_INVALID'); }
 }
 
+// The large brand list built by scripts/build-medicine-index.mjs: a brand (and
+// "brand strength") mapped to its active ingredients, including combinations.
+export interface MedicineIndex { salts: string[]; brands: Record<string, string> }
+const indexKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export function parseMedicineIndex(data: unknown): MedicineIndex | null {
+  const d = data as { salts?: unknown; brands?: unknown } | null;
+  return d && Array.isArray(d.salts) && d.brands && typeof d.brands === 'object' ? d as MedicineIndex : null;
+}
+export async function loadMedicineIndex(): Promise<MedicineIndex | null> {
+  try {
+    const res = await fetch('/data/medicine_index.json');
+    return res.ok ? parseMedicineIndex(await res.json()) : null;
+  } catch { return null; }
+}
+// "brand strength" is tried first, then "brand". Unknown or ambiguous brands give null.
+export function lookupBrand(index: MedicineIndex, name: string, strength?: string): string[] | null {
+  const fam = indexKey(name.trim().split(/\s+/)[0] ?? '');
+  if (!fam) return null;
+  const hit = (strength && index.brands[`${fam} ${strength}`]) || index.brands[fam];
+  if (!hit) return null;
+  const ingredients = hit.split(',').map(i => index.salts[Number(i)]).filter((s): s is string => !!s);
+  return ingredients.length ? ingredients : null;
+}
 export const referenceEmpty = (r: Reference) => !Object.keys(r.brands).length || !r.interactions.length;
 const normalize = (s: string) => s.toLowerCase().replace(/^class[:\s]+/i, '').replace(/[^\p{L}\p{N}]/gu, '');
 const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
@@ -96,7 +119,16 @@ function dictionary(r: Reference) {
   return entries;
 }
 
-export function detectMedicines(text: string, r: Reference): Medicine[] {
+// A curated brand maps to ONE ingredient. When the big dataset knows the same brand
+// and its list contains that ingredient, use the full list (Combiflam = ibuprofen + paracetamol).
+function richerGeneric(index: MedicineIndex | null | undefined, name: string, generic: string): string {
+  const ingredients = index ? lookupBrand(index, name) : null;
+  return ingredients && ingredients.length > 1 && ingredients.some(s => normalize(s) === normalize(generic))
+    ? ingredients.join(' + ') : generic;
+}
+const ingredientsOf = (generic: string) => generic.split('+').map(s => s.trim()).filter(Boolean);
+
+export function detectMedicines(text: string, r: Reference, index?: MedicineIndex | null): Medicine[] {
   const dict = dictionary(r), tokens = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const maxWords = Math.max(1, ...[...dict.keys()].map(k => k.split(' ').length));
   const found = new Map<string, Medicine>();
@@ -108,18 +140,27 @@ export function detectMedicines(text: string, r: Reference): Medicine[] {
       const generics = new Set(matches.map(m => normalize(m.generic)));
       if (matches.length && generics.size === 1) {
         const match = matches[0]!;
-        found.set(normalize(match.generic), { name: match.name, generic: match.generic });
+        const generic = richerGeneric(index, match.name, match.generic);
+        found.set(normalize(generic), { name: match.name, generic });
         i += n - 1; break;
       }
     }
   }
   // Preserve explicit prescription names when references are not supplied.
   // Empty generic means unmatched, never a guessed brand/generic mapping.
-  for (const m of text.matchAll(/(?:^|\n)\s*(?:tab(?:let)?|cap(?:sule)?|syp|inj)\.?\s+([A-Za-z][A-Za-z -]*?)(?=\s+\d|\n|$)/gi)) {
+  // The big dataset is used ONLY for names written as a prescription line (Tab./Cap./Syp./Inj.),
+  // never for any word in the text: some brand names are ordinary words ("The", "Daily").
+  for (const m of text.matchAll(/(?:^|\n)\s*(?:\d+[.)]\s*)?(?:tab(?:let)?|cap(?:sule)?|syp|inj)\.?\s+([A-Za-z][A-Za-z -]*?)(?=\s+\d|\n|$)(?:\s+(\d+(?:\.\d+)?))?/gi)) {
     const name = m[1]!.trim();
     const match = dict.get(words(name));
     const fuzzy = [...dict.values()].filter(v => oneTypo(normalize(v.name), normalize(name)));
     if (match || fuzzy.length) continue;
+    const ingredients = index ? lookupBrand(index, name, m[2]) : null;
+    if (ingredients) {
+      const generic = ingredients.join(' + ');
+      if (!found.has(normalize(generic))) found.set(normalize(generic), { name, generic });
+      continue;
+    }
     if (![...found.values()].some(v => normalize(v.name) === normalize(name))) found.set(`unknown:${normalize(name)}`, { name, generic: '' });
   }
   return [...found.values()].slice(0, 30);
@@ -144,9 +185,12 @@ export function checkInteractions(medicines: Medicine[], r: Reference): LocalInt
   for (let i = 0; i < medicines.length; i++) for (let j = i + 1; j < medicines.length; j++) {
     const a = medicines[i]!, b = medicines[j]!;
     if (!a.generic || !b.generic || normalize(a.generic) === normalize(b.generic)) continue;
+    // A combination medicine ("ibuprofen + paracetamol") is checked ingredient by ingredient.
+    const ingA = ingredientsOf(a.generic), ingB = ingredientsOf(b.generic);
     r.interactions.forEach((rule, k) => {
       const [x, y] = rule.medicines || rule.pair || [rule.drug1!, rule.drug2!];
-      if ((matches(a.generic, x) && matches(b.generic, y)) || (matches(a.generic, y) && matches(b.generic, x))) {
+      const hit = ingA.some(ga => ingB.some(gb => (matches(ga, x) && matches(gb, y)) || (matches(ga, y) && matches(gb, x))));
+      if (hit) {
         result.push({
           id: `${k}-${i}-${j}`, medicines: [a.name, b.name], severity: rule.severity, risk: rule.risk, default_advice: rule.default_advice,
           risk_translations: rule.risk_translations, advice_translations: r.default_advice_translations,

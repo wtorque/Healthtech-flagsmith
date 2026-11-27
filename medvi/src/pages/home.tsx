@@ -112,8 +112,9 @@ export default function Home() {
   const topRef = useRef<HTMLDivElement>(null);
   const voice = useVoice(lang);
   const flagsmith = useFlagsmith();
-  const liveFlags = useFlags([FLAG.aiEnabled]);
-  const aiEnabled = liveFlags[FLAG.aiEnabled]?.enabled !== false;
+  const liveFlags = useFlags([FLAG.aiPaused]);
+  // Only an explicit ON pauses the AI: a missing or unreachable flag never does.
+  const aiEnabled = liveFlags[FLAG.aiPaused]?.enabled !== true;
   const aiEnabledRef = useRef(aiEnabled);
   aiEnabledRef.current = aiEnabled;
   // Counts a tap (event name only, never report content) for the A/B experiment.

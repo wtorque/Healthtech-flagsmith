@@ -11,7 +11,8 @@
 // ops_ = operational switch.
 export const FLAG = {
   layout: 'exp_result_layout',
-  aiEnabled: 'ops_ai_enabled',
+  // ON means AI explanations are paused. A missing flag means AI keeps running.
+  aiPaused: 'ops_ai_paused',
   chat: 'release_symptom_chat',
   dashboard: 'release_hospital_dashboard',
   compare: 'release_report_compare',
@@ -26,10 +27,10 @@ export const ENVIRONMENT_KEY: string =
   import.meta.env.VITE_FLAGSMITH_ENVIRONMENT_KEY || 'ng8ZpcL3ZmMEMcCYKTDu57';
 
 // Used until Flagsmith answers and whenever it cannot be reached, so the app
-// always works offline of Flagsmith: the control layout, AI on, new features off.
+// always works without Flagsmith: the control layout, AI running, new features off.
 export const DEFAULT_FLAGS = {
   [FLAG.layout]: { enabled: true, value: LAYOUT.summaryFirst },
-  [FLAG.aiEnabled]: { enabled: true, value: '' },
+  [FLAG.aiPaused]: { enabled: false, value: '' },
   [FLAG.chat]: { enabled: false, value: '' },
   [FLAG.dashboard]: { enabled: false, value: '' },
   [FLAG.compare]: { enabled: false, value: '' },

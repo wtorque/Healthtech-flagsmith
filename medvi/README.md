@@ -29,7 +29,7 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
 - **Experiment `exp_result_layout`**: does showing "When to see a doctor" before the summary make more
   people tap **Summary for my doctor**? Variants: `summary_first` (control) and `urgency_first`.
   Success event: `doctor_summary_clicked`. Only the order of two cards changes.
-- **`ops_ai_enabled`**: kill switch for AI explanations. The medicine safety check keeps working.
+- **`ops_ai_paused`**: kill switch. Turn it ON to pause AI explanations; if the flag is missing the AI keeps running. The medicine safety check always keeps working.
 - **`release_symptom_chat`, `release_hospital_dashboard`, `release_report_compare`**: new features, off until released.
 - If Flagsmith cannot be reached the app runs on the defaults in `flags.ts`.
 - `VITE_FLAGSMITH_ENVIRONMENT_KEY` overrides the (public) client-side environment key.

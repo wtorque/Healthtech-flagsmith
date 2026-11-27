@@ -30,7 +30,11 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
   people tap **Summary for my doctor**? Variants: `summary_first` (control) and `urgency_first`.
   Success event: `doctor_summary_clicked`. Only the order of two cards changes.
 - **`ops_ai_paused`**: kill switch. Turn it ON to pause AI explanations; if the flag is missing the AI keeps running. The medicine safety check always keeps working.
-- **`release_symptom_chat`, `release_hospital_dashboard`, `release_report_compare`**: new features, off until released.
+- **`release_report_compare`**: **Compare two reports** (`#compare`). Plain arithmetic on both reports in the browser,
+  no AI and no upload: for each test it shows better / same / worse against the normal range. If anything is worse or still
+  outside the range it says to show both reports to the doctor; otherwise it only suggests mentioning them at the next visit.
+  It never says a visit can be skipped. Off until the flag is turned ON in Flagsmith.
+- **`release_symptom_chat`, `release_hospital_dashboard`**: reserved for the next features, off until released.
 - **Simulated traffic:** `npm run simulate -- --users 800` sends fake visitors (`sim_*`) through the same
   experiment, with tap rates that the script itself chooses (12% vs 17%). The resulting "lift" is **built in
   and is not evidence**. Say so wherever the numbers are shown. Inside a sandbox that forces an HTTPS proxy,

@@ -113,7 +113,9 @@ export default function Home() {
   const topRef = useRef<HTMLDivElement>(null);
   const voice = useVoice(lang);
   const flagsmith = useFlagsmith();
-  const liveFlags = useFlags([FLAG.aiPaused]);
+  const liveFlags = useFlags([FLAG.aiPaused, FLAG.compare]);
+  // Released with a Flagsmith flag: only an explicit ON shows the entry.
+  const compareOn = liveFlags[FLAG.compare]?.enabled === true;
   // Only an explicit ON pauses the AI: a missing or unreachable flag never does.
   const aiEnabled = liveFlags[FLAG.aiPaused]?.enabled !== true;
   const aiEnabledRef = useRef(aiEnabled);
@@ -318,6 +320,12 @@ export default function Home() {
               </div>
             </div>
           </section>
+        )}
+
+        {step === 0 && compareOn && (
+          <a href="#compare" className="mt-4 flex min-h-16 items-center justify-center gap-2 rounded-2xl border-2 border-accent/30 bg-secondary px-5 text-lg font-semibold text-secondary-foreground hover:border-accent/60" data-testid="link-compare">
+            <ArrowRight className="h-5 w-5" />{t.compareEntry}
+          </a>
         )}
 
         {step === 1 && (

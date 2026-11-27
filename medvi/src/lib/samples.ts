@@ -28,3 +28,18 @@ Tab. Warf 5 mg 0-0-1
 Tab. Glycomet 500 mg 1-0-1
 Tab. Pantop 40 mg 1-0-0
 Tab. Dolo 650 mg SOS`;
+
+// A second report for the "compare two reports" sample. Same fake patient.
+export const SAMPLE_REPORT_AFTER = `${PATIENT}
+
+LAB REPORT (5 days later)
+Haemoglobin: 10.4 g/dL (13.0-17.0) LOW
+Total WBC: 10200 (4000-11000) Normal
+Platelets: 2.1 lakh (1.5-4.1) Normal
+RBC: 3.9 (4.5-5.5) LOW
+MCV: 80 (83-101) LOW
+Fasting Blood Sugar: 118 mg/dL (70-100) HIGH
+HbA1c: 6.9% (below 5.7) HIGH
+Serum Creatinine: 1.5 (0.7-1.3) HIGH
+Total Cholesterol: 205 (below 200) HIGH
+Vitamin B12: 240 (211-911) Normal`;

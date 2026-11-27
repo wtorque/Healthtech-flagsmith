@@ -1,11 +1,24 @@
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import flagsmith from '@flagsmith/flagsmith';
 import { FlagsmithProvider } from '@flagsmith/flagsmith/react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import Home from '@/pages/home';
+import ComparePage from '@/pages/compare';
 import { registerPwa } from '@/lib/register-pwa';
 import { ENVIRONMENT_KEY, DEFAULT_FLAGS, anonymousId } from '@/lib/flags';
 import './index.css';
+
+// Two screens, switched by the URL hash, so no router is needed.
+function Screen() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const onChange = () => { setHash(window.location.hash); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  return hash === '#compare' ? <ComparePage /> : <Home />;
+}
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
@@ -21,7 +34,7 @@ createRoot(document.getElementById('root')!).render(
         onError: (error: Error) => console.warn('Flagsmith unavailable, using defaults:', error.message),
       }}
     >
-      <Home />
+      <Screen />
     </FlagsmithProvider>
   </ErrorBoundary>,
 );

@@ -118,6 +118,8 @@ const en = {
   chat: {
     entryTitle: 'Not feeling well?',
     entryText: 'Tell us your symptoms. We help you see how urgent it is and which doctor to meet.',
+    homeGreeting: 'Hi! I am your symptom guide. Tell me what is bothering you, in your own words.',
+    homePlaceholder: 'Type how you feel…',
     title: 'Symptom guide',
     intro: 'Tell me what is bothering you. I will ask a few questions, then help you decide how soon to see a doctor.',
     notDoctor: 'I am not a doctor. I cannot say what illness you have.',
@@ -329,6 +331,8 @@ const hi: Dict = {
   chat: {
     entryTitle: 'तबीयत ठीक नहीं?',
     entryText: 'अपनी तकलीफ बताएँ। हम बताएँगे कि कितनी जल्दी है और किस डॉक्टर को दिखाएँ।',
+    homeGreeting: 'नमस्ते! मैं आपका लक्षण गाइड हूँ। आपको क्या तकलीफ है, अपने शब्दों में बताइए।',
+    homePlaceholder: 'लिखिए कैसा लग रहा है…',
     title: 'लक्षण गाइड',
     intro: 'बताइए आपको क्या तकलीफ है। मैं कुछ सवाल पूछूँगा, फिर बताऊँगा कि डॉक्टर को कितनी जल्दी दिखाना चाहिए।',
     notDoctor: 'मैं डॉक्टर नहीं हूँ। मैं यह नहीं बता सकता कि आपको कौन सी बीमारी है।',
@@ -538,6 +542,8 @@ const te: Dict = {
   chat: {
     entryTitle: 'ఆరోగ్యం బాగాలేదా?',
     entryText: 'మీ లక్షణాలు చెప్పండి. ఎంత త్వరగా చూపించుకోవాలో, ఏ డాక్టర్‌ను కలవాలో చెబుతాం.',
+    homeGreeting: 'నమస్తే! నేను మీ లక్షణాల గైడ్‌ని. మీకు ఏం ఇబ్బందిగా ఉందో మీ మాటల్లో చెప్పండి.',
+    homePlaceholder: 'ఎలా ఉందో రాయండి…',
     title: 'లక్షణాల గైడ్',
     intro: 'మీకు ఏం ఇబ్బందిగా ఉందో చెప్పండి. నేను కొన్ని ప్రశ్నలు అడిగి, డాక్టర్‌ను ఎంత త్వరగా కలవాలో తెలుసుకోవడానికి సహాయం చేస్తాను.',
     notDoctor: 'నేను డాక్టర్‌ను కాదు. మీకు ఏ జబ్బు ఉందో నేను చెప్పలేను.',

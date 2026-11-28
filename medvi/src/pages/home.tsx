@@ -13,6 +13,7 @@ import { ApiError, explainReport } from '@/lib/api';
 import { APP_NAME } from '@/lib/brand';
 import { useFlags, useFlagsmith, useExperiment } from '@flagsmith/flagsmith/react';
 import { FLAG, LAYOUT, EVENT } from '@/lib/flags';
+import { setPendingChat } from '@/lib/chat-handoff';
 
 type Reference = Awaited<ReturnType<typeof loadReference>>;
 type Step = 0 | 1 | 2 | 3;
@@ -118,6 +119,7 @@ export default function Home() {
   // Released with a Flagsmith flag: only an explicit ON shows the entry.
   const compareOn = liveFlags[FLAG.compare]?.enabled === true;
   const chatOn = liveFlags[FLAG.chat]?.enabled === true;
+  const [chatDraft, setChatDraft] = useState('');
   // Only an explicit ON pauses the AI: a missing or unreachable flag never does.
   const aiEnabled = liveFlags[FLAG.aiPaused]?.enabled !== true;
   const aiEnabledRef = useRef(aiEnabled);
@@ -349,11 +351,23 @@ export default function Home() {
                   <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
                 </button>
                 {chatOn && (
-                  <a href="#chat" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-chat">
-                    <span className="text-2xl font-bold">{t.chat.entryTitle}</span>
-                    <span className="flex-1 text-lg text-muted-foreground">{t.chat.entryText}</span>
-                    <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
-                  </a>
+                  <form className="rounded-3xl border border-[#CFE6DA] bg-gradient-to-br from-[#E3F2EA] to-[#E4ECF8] p-5 sm:col-span-2 lg:col-span-3 md:p-7" data-testid="chat-entry"
+                    onSubmit={(e) => { e.preventDefault(); setPendingChat(chatDraft); window.location.hash = '#chat'; }}>
+                    <h3 className="text-2xl font-bold">{t.chat.entryTitle}</h3>
+                    <div className="mt-3 max-w-xl rounded-3xl rounded-tl-md border border-border bg-card px-4 py-3 text-lg shadow-sm" data-testid="chat-entry-greeting">
+                      <div className="mb-0.5 text-xs font-semibold text-muted-foreground">{t.chat.guide}</div>
+                      {t.chat.homeGreeting}
+                    </div>
+                    <div className="mt-4 flex max-w-2xl items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-10px_rgba(20,32,27,.35)]">
+                      <label htmlFor="home-chat-input" className="sr-only">{t.chat.describe}</label>
+                      <input id="home-chat-input" data-testid="home-chat-input" value={chatDraft} maxLength={500} autoComplete="off"
+                        placeholder={t.chat.homePlaceholder} onChange={(e) => setChatDraft(e.target.value)}
+                        className="min-w-0 flex-1 bg-transparent text-lg outline-none" />
+                      <button type="submit" aria-label={t.chat.send} data-testid="home-chat-send"
+                        className="grid h-12 w-12 place-items-center rounded-full bg-primary text-primary-foreground"><ArrowRight className="h-5 w-5" /></button>
+                    </div>
+                    <p className="mt-3 text-sm text-muted-foreground">{t.chat.notDoctor}</p>
+                  </form>
                 )}
                 {compareOn && (
                   <a href="#compare" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-compare">

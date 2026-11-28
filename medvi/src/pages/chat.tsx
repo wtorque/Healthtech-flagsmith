@@ -7,6 +7,7 @@ import { dictionaries, type Lang, type ErrorKey } from '@/lib/i18n';
 import { protectText } from '@/lib/privacy';
 import { ApiError, sendChat } from '@/lib/api';
 import { FLAG, EVENT } from '@/lib/flags';
+import { takePendingChat } from '@/lib/chat-handoff';
 import { APP_NAME } from '@/lib/brand';
 
 const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
@@ -69,6 +70,20 @@ export default function ChatPage() {
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+  // Words typed on the home page. An emergency is shown at once, before any questions.
+  const queued = useRef('');
+  const handedOver = useRef(false);
+  if (!handedOver.current) {
+    handedOver.current = true;
+    const typed = takePendingChat().trim();
+    if (typed) {
+      const flag = detectRedFlag(typed);
+      if (flag) { setTimeout(() => { setStage('chat'); setRedFlag(flag); }, 0); } else queued.current = typed;
+    }
+  }
+  useEffect(() => {
+    if (stage === 'chat' && queued.current && age !== null && !busy) { const q = queued.current; queued.current = ''; void send(q); }
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }); }, [messages, options, guidance, redFlag, busy]);
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -252,7 +267,7 @@ export default function ChatPage() {
               </div>
             )}
 
-            {redFlag && <RedFlagCard flag={redFlag} c={c} onContinue={() => setRedFlag(null)} onReset={reset} />}
+            {redFlag && <RedFlagCard flag={redFlag} c={c} onContinue={() => { setRedFlag(null); if (age === null) setStage('profile'); }} onReset={reset} />}
             {guidance && <GuidanceCard g={guidance} c={c} t={t} paused={aiPaused} />}
             {guidance && (
               <div className="flex flex-col gap-3 sm:flex-row">

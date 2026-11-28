@@ -1,9 +1,14 @@
 import { Router, Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
+import { audit } from '../lib/audit';
+import { createNotification } from '../lib/notify';
 
 const router = Router();
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 // GET /api/v1/pharmacy/medicines
 router.get('/medicines', async (req: AuthRequest, res: Response) => {
@@ -52,39 +57,168 @@ router.get('/low-stock', async (_req: AuthRequest, res: Response) => {
   }
 });
 
+const medicineSchema = z.object({
+  name: z.string().min(2).max(120),
+  genericName: z.string().max(120).optional(),
+  category: z.string().min(2).max(60),
+  manufacturer: z.string().max(120).optional(),
+  unit: z.string().min(1).max(30),
+  stockQuantity: z.number().int().min(0).optional(),
+  reorderLevel: z.number().int().min(0).optional(),
+  purchasePrice: z.number().min(0),
+  sellingPrice: z.number().min(0),
+  expiryDate: z.string().transform((v) => new Date(v)).optional(),
+  batchNumber: z.string().max(60).optional(),
+  requiresPrescription: z.boolean().optional(),
+});
+
 // POST /api/v1/pharmacy/medicines
-router.post('/medicines', async (req: AuthRequest, res: Response) => {
+router.post('/medicines', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
   try {
-    const medicine = await prisma.medicine.create({ data: req.body });
+    const medicine = await prisma.medicine.create({ data: medicineSchema.parse(req.body) });
     res.status(201).json({ success: true, message: 'Medicine added', data: medicine });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to add medicine' });
   }
 });
 
 // PATCH /api/v1/pharmacy/medicines/:id/stock
-router.patch('/medicines/:id/stock', async (req: AuthRequest, res: Response) => {
+router.patch('/medicines/:id/stock', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
   try {
-    const { quantity, operation } = req.body; // operation: 'add' | 'subtract'
-    const medicine = await prisma.medicine.findUnique({ where: { id: req.params.id as string } });
+    const { quantity, operation } = z
+      .object({ quantity: z.number().int().positive().max(100000), operation: z.enum(['add', 'subtract']) })
+      .parse(req.body);
+    const id = String(req.params.id);
 
-    if (!medicine) {
-      res.status(404).json({ success: false, message: 'Medicine not found' });
+    // Atomic increment/decrement: concurrent updates cannot overwrite each other.
+    const updated =
+      operation === 'add'
+        ? await prisma.medicine.update({ where: { id }, data: { stockQuantity: { increment: quantity } } })
+        : await prisma.medicine
+            .updateMany({ where: { id, stockQuantity: { gte: quantity } }, data: { stockQuantity: { decrement: quantity } } })
+            .then(async (r) => (r.count ? prisma.medicine.findUnique({ where: { id } }) : null));
+
+    if (!updated) {
+      res.status(409).json({ success: false, message: 'Medicine not found or insufficient stock' });
       return;
     }
-
-    const newStock = operation === 'subtract'
-      ? medicine.stockQuantity - quantity
-      : medicine.stockQuantity + quantity;
-
-    const updated = await prisma.medicine.update({
-      where: { id: req.params.id as string },
-      data: { stockQuantity: Math.max(0, newStock) },
-    });
-
     res.json({ success: true, message: 'Stock updated', data: updated });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to update stock' });
+  }
+});
+
+// =============================================
+// PRESCRIPTION ORDERS (fulfilment queue)
+// Demonstration workflow: real dispensing depends on a licensed pharmacy partner.
+// =============================================
+
+const orderInclude = {
+  patient: { select: { firstName: true, lastName: true, patientId: true, userId: true } },
+  prescription: {
+    include: {
+      items: { include: { medicine: { select: { name: true, unit: true, stockQuantity: true, requiresPrescription: true } } } },
+      doctor: { include: { user: { include: { profile: { select: { firstName: true, lastName: true } } } } } },
+    },
+  },
+} as const;
+
+// GET /api/v1/pharmacy/orders?status=
+router.get('/orders', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const orders = await prisma.medicineOrder.findMany({
+      where: status ? { status } : undefined,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      include: orderInclude,
+    });
+    res.json({ success: true, data: orders.map(({ patient: { userId: _u, ...patient }, ...o }) => ({ ...o, patient })) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to fetch orders' });
+  }
+});
+
+const ORDER_FLOW: Record<string, string[]> = {
+  REQUESTED: ['VERIFIED', 'REJECTED'],
+  VERIFIED: ['READY', 'REJECTED'],
+  READY: ['DISPENSED'],
+  DISPENSED: [],
+  REJECTED: [],
+  CANCELLED: [],
+};
+
+const ORDER_MESSAGES: Record<string, string> = {
+  VERIFIED: 'Your prescription order was verified by the pharmacy.',
+  READY: 'Your medicines are ready for pickup.',
+  DISPENSED: 'Your medicines have been dispensed.',
+  REJECTED: 'The pharmacy could not fulfil your order. Please check the note.',
+};
+
+// PATCH /api/v1/pharmacy/orders/:id/status
+router.patch('/orders/:id/status', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
+  try {
+    const body = z
+      .object({ status: z.enum(['VERIFIED', 'READY', 'DISPENSED', 'REJECTED']), pharmacistNote: z.string().max(500).optional() })
+      .parse(req.body);
+    const order = await prisma.medicineOrder.findUnique({ where: { id: String(req.params.id) }, include: orderInclude });
+    if (!order) {
+      res.status(404).json({ success: false, message: 'Order not found' });
+      return;
+    }
+    if (!ORDER_FLOW[order.status]?.includes(body.status)) {
+      res.status(409).json({ success: false, message: `Cannot move a ${order.status} order to ${body.status}` });
+      return;
+    }
+    if (body.status === 'VERIFIED') {
+      const rx = order.prescription;
+      if (rx.status !== 'ACTIVE' || (rx.validUntil && rx.validUntil < new Date())) {
+        res.status(409).json({ success: false, message: 'Prescription is no longer valid' });
+        return;
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (body.status === 'DISPENSED') {
+        // Deduct stock for every item, all-or-nothing.
+        for (const item of order.prescription.items) {
+          const r = await tx.medicine.updateMany({
+            where: { id: item.medicineId, stockQuantity: { gte: item.quantity } },
+            data: { stockQuantity: { decrement: item.quantity } },
+          });
+          if (!r.count) throw new Error(`INSUFFICIENT_STOCK:${item.medicine.name}`);
+        }
+        await tx.prescription.update({ where: { id: order.prescriptionId }, data: { status: 'COMPLETED' } });
+      }
+      return tx.medicineOrder.update({
+        where: { id: order.id },
+        data: { status: body.status, pharmacistNote: body.pharmacistNote, handledById: req.user!.id },
+      });
+    });
+
+    await audit(req, 'UPDATE_ORDER_STATUS', 'MedicineOrder', order.id, { status: body.status });
+    if (order.patient.userId) {
+      await createNotification(order.patient.userId, 'PHARMACY_ORDER', 'Pharmacy order update', ORDER_MESSAGES[body.status], '/portal/prescriptions');
+    }
+    res.json({ success: true, message: 'Order updated', data: updated });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
+    if (error instanceof Error && error.message.startsWith('INSUFFICIENT_STOCK:')) {
+      res.status(409).json({ success: false, message: `Insufficient stock: ${error.message.split(':')[1]}` });
+      return;
+    }
+    res.status(500).json({ success: false, message: 'Failed to update order' });
   }
 });
 

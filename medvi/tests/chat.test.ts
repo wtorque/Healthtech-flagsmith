@@ -4,7 +4,7 @@ import { chatDemo } from '../server/chat-demo';
 import { ChatBody } from '../shared/chat';
 import type { Profile } from '../shared/safety';
 
-const adult: Profile = { ageGroup: 'adult', pregnant: false, conditions: [] };
+const adult: Profile = { ageGroup: 'adult', pregnant: false, conditions: [], conditionsKnown: true };
 const body = (text: string, profile: Profile = adult, extra: ChatBody['messages'] = []): ChatBody => ({
   language: 'en', profile, messages: [...extra, { role: 'user', text }],
 });
@@ -107,7 +107,7 @@ describe('request schema', () => {
   it('requires the last message to be from the user and limits size', () => {
     expect(ChatBody.safeParse({ ...body('x'), messages: [{ role: 'bot', text: 'hi' }] }).success).toBe(false);
     expect(ChatBody.safeParse(body('x'.repeat(601))).success).toBe(false);
-    expect(ChatBody.safeParse({ ...body('x'), profile: { ageGroup: 'adult', pregnant: false, conditions: ['nope'] } }).success).toBe(false);
+    expect(ChatBody.safeParse({ ...body('x'), profile: { ageGroup: 'adult', pregnant: false, conditions: ['nope'], conditionsKnown: true } }).success).toBe(false);
     expect(ChatBody.safeParse(body('fever')).success).toBe(true);
   });
 });
@@ -165,7 +165,7 @@ describe('chat() flow', () => {
 });
 
 describe('direct chat with unknown age', () => {
-  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [] };
+  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [], conditionsKnown: true };
   it('request is accepted but no medicine note is ever shown', () => {
     expect(ChatBody.safeParse(body('I have fever', unknown)).success).toBe(true);
     const out = finalizeChat(body('I have fever', unknown), guidance());

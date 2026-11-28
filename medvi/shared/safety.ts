@@ -164,7 +164,11 @@ export const AGE_GROUPS: readonly AgeGroup[] = ['infant', 'child', 'adult', 'sen
 
 /** 'unknown' = the person chatted directly without the quick questions. Code then adds no medicine note. */
 export type ProfileAge = AgeGroup | 'unknown';
-export interface Profile { ageGroup: ProfileAge; pregnant: boolean; conditions: Condition[] }
+/**
+ * `conditionsKnown` is true only when the person was actually asked about long-term conditions
+ * (in the chat or in the side box). An empty list without it means "not asked", never "none".
+ */
+export interface Profile { ageGroup: ProfileAge; pregnant: boolean; conditions: Condition[]; conditionsKnown: boolean }
 
 export type SymptomCategory = 'headache' | 'fever' | 'body_pain' | 'loose_motion' | 'vomiting' | 'cough_cold' | 'other';
 export const SYMPTOM_CATEGORIES: readonly SymptomCategory[] = ['headache', 'fever', 'body_pain', 'loose_motion', 'vomiting', 'cough_cold', 'other'];
@@ -198,6 +202,7 @@ export function medicineToMention(profile: Profile, category: SymptomCategory, r
   if (redFlag) return null;
   if (profile.ageGroup !== 'adult') return null;
   if (profile.pregnant) return null;
+  if (profile.conditionsKnown !== true) return null; // we never asked: cannot rule out kidney, liver, ulcer, blood thinners
   if (profile.conditions.length > 0) return null; // any listed condition: doctor or pharmacist decides
   if (category === 'headache' || category === 'fever' || category === 'body_pain') return 'paracetamol';
   if (category === 'loose_motion' || category === 'vomiting') return 'ors';
@@ -214,6 +219,14 @@ const MENTION_PATTERNS: Array<[SymptomCategory, RegExp]> = [
   // Anything else: if present, the simple medicine note is not allowed.
   ['other', rx('stomach|abdom|belly|\\bpet\\s*(me|mein)?\\s*dard|पेट|కడుపు|rash|itch|throat|\\bear\\b|\\beye\\b|tooth|urine|burning|pregnan|swelling|dizz|weak|chakkar|कमजोरी|चक्कर|खुजली|दाने|गला|आंख|कान|दांत|పొట్ట|చర్మ|దురద|తల తిరుగు|నీరసం')],
 ];
+
+// Everyday words that show the person named a concrete problem, even one outside our small list.
+const GENERIC_SYMPTOM = rx('\\b(pain|ache|aches|aching|hurts?|hurting|sore|itch\\w*|rash|swell\\w*|swollen|cough\\w*|cold|fever|vomit\\w*|diarr\\w*|nausea|nauseous|dizz\\w*|breath\\w*|bleed\\w*|burning|weak|weakness|tired|sleep|insomnia|dard|bukhar|khansi|sardi|ulti|dast|chakkar|jalan|sujan|khujli)\\b|दर्द|बुखार|खांसी|सर्दी|उल्टी|दस्त|चक्कर|जलन|सूजन|खुजली|कमजोरी|నొప్పి|జ్వరం|దగ్గు|జలుబు|వాంతి|విరేచన|తల తిరుగు|దురద|వాపు|నీరసం');
+
+/** True when the words name a concrete symptom ("I feel fever"), false for vague ones ("I feel low", "something feels odd"). */
+export function describesSymptom(text: string): boolean {
+  return symptomMentions(text).size > 0 || GENERIC_SYMPTOM.test(clean(text));
+}
 
 /** Which symptom categories the user's own words mention (any language). 'other' = something outside our simple list. */
 export function symptomMentions(text: string): Set<SymptomCategory> {

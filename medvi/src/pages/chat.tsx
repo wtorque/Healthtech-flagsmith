@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, FileText, Info, MapPin, Phone, RotateCcw, ShieldCheck, Send } from 'lucide-react';
 import { useFlags, useFlagsmith } from '@flagsmith/flagsmith/react';
 import type { ChatMessage, ChatResponse, DoctorType } from '../../shared/chat';
-import { AGE_GROUPS, CONDITIONS, HELPLINE, codeOnlyAdvice, detectRedFlag, type AgeGroup, type Condition, type Profile, type RedFlag, type Urgency } from '../../shared/safety';
+import { AGE_GROUPS, CONDITIONS, HELPLINE, codeOnlyAdvice, describesSymptom, medicineForConversation, detectRedFlag, type AgeGroup, type Condition, type Profile, type RedFlag, type Urgency } from '../../shared/safety';
 import { dictionaries, type Lang, type ErrorKey } from '@/lib/i18n';
 import { protectText } from '@/lib/privacy';
 import { ApiError, sendChat } from '@/lib/api';
@@ -17,7 +17,7 @@ const btnCall = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-
 const kicker = 'font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary';
 
 type Guidance = Extract<ChatResponse, { kind: 'guidance' }>;
-type Step = 'age' | 'pregnant' | 'conditions' | 'done';
+type Step = 'conditions' | 'age' | 'pregnant' | 'done';
 const QUICK = ['headache', 'fever', 'body_pain', 'loose_motion', 'vomiting', 'cough_cold', 'stomach'] as const;
 
 // English search words for the map link (not shown to the user).
@@ -63,6 +63,10 @@ export default function ChatPage() {
   const typedAtHome = handoff.current?.text.trim() ?? '';
   // Quick safety questions are asked inside the chat, after the first message: age, pregnancy, health conditions.
   const [step, setStep] = useState<Step>('age');
+  // The side box can start the questions before any message is typed.
+  const [boxStarted, setBoxStarted] = useState(false);
+  const [conditionsKnown, setConditionsKnown] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches === true);
   const [age, setAge] = useState<AgeGroup | null>(null);
   const [pregnant, setPregnant] = useState(false);
   const [conditions, setConditions] = useState<Condition[]>([]);
@@ -91,11 +95,11 @@ export default function ChatPage() {
   useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }); }, [messages, options, guidance, redFlag, busy, step]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const profile: Profile = { ageGroup: age ?? 'unknown', pregnant: age === 'adult' && pregnant, conditions };
+  const profile: Profile = { ageGroup: age ?? 'unknown', pregnant: age === 'adult' && pregnant, conditions, conditionsKnown };
 
   const reset = () => {
     abortRef.current?.abort(); reqId.current++;
-    setStep('age'); setAge(null); setPregnant(false); setConditions([]); setMessages([]); setOptions([]);
+    setStep('age'); setBoxStarted(false); setConditionsKnown(false); setAge(null); setPregnant(false); setConditions([]); setMessages([]); setOptions([]);
     setDraft(''); setBusy(false); setError(null); setRedFlag(null); setGuidance(null); started.current = false; askAfterScreening.current = false;
   };
 
@@ -112,7 +116,12 @@ export default function ChatPage() {
     setMessages(next); setOptions([]);
     if (!started.current) { started.current = true; flagsmith.trackEvent(EVENT.chatStarted); }
     // 2. Nothing goes to the AI until age, pregnancy and health conditions are known (they decide what code allows).
-    if (step !== 'done') { askAfterScreening.current = true; return; }
+    if (step !== 'done') {
+      askAfterScreening.current = true;
+      // A concrete problem ("I feel fever"): only age (and pregnancy for adults). A vague one ("I feel low"): ask about long-term conditions too.
+      if (messages.length === 0 && !boxStarted) setStep(conditionsKnown || describesSymptom(text) ? 'age' : 'conditions');
+      return;
+    }
     await run(next, messages);
   };
 
@@ -139,7 +148,7 @@ export default function ChatPage() {
 
   const header = (
     <header className="sticky top-0 z-20 bg-background/90 backdrop-blur print:hidden">
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
         <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
           <ShieldCheck className="h-8 w-8 text-primary" />
           <div className="font-display text-[1.7rem] font-semibold leading-none">{APP_NAME}</div>
@@ -172,18 +181,53 @@ export default function ChatPage() {
   }
 
   const toggleCondition = (k: Condition) => setConditions((cur) => cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
-  const screening = messages.length > 0 && step !== 'done' && !redFlag;
+  const saveConditions = () => {
+    setConditionsKnown(true);
+    // Saved before anything was typed: go straight to the two questions about the person.
+    if (messages.length === 0 && !boxStarted && step !== 'done') { setBoxStarted(true); setStep('age'); }
+    else if (step === 'conditions') setStep('age');
+  };
+  const allUserText = messages.filter((m) => m.role === 'user').map((m) => m.text).join('\n');
+  // Always worked out here from the current answers, so changing the side box updates it at once.
+  const eligibleProfile: Profile = { ...profile, conditionsKnown: true };
+  const calm = guidance !== null && (guidance.urgency === 'home_watch' || guidance.urgency === 'doctor_soon');
+  const shownMedicine = guidance && calm && conditionsKnown ? medicineForConversation(profile, guidance.category, allUserText, null) : null;
+  const medicineNeedsInfo = guidance !== null && calm && !conditionsKnown && medicineForConversation(eligibleProfile, guidance.category, allUserText, null) !== null;
+  const screening = (messages.length > 0 || boxStarted) && step !== 'done' && !redFlag;
   const typing = !busy && !guidance && !redFlag && !screening;
   const choice = (on: boolean) => `border-2 ${on ? 'border-primary bg-secondary' : 'border-border bg-background hover:bg-muted'}`;
 
   return (
     <div className="relative z-10 min-h-[100dvh]">
       {header}
-      <main className="mx-auto max-w-3xl space-y-4 px-4 pb-40 pt-4 md:px-8 print:hidden">
+      <main className="mx-auto max-w-5xl px-4 pb-40 pt-4 md:px-8 print:hidden">
         <a href="#" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary"><ArrowLeft className="h-5 w-5" />{c.home}</a>
-        <h1 className="font-display text-[2.2rem] font-semibold leading-tight tracking-tight md:text-5xl">{c.title}</h1>
+        <h1 className="mt-2 font-display text-[2.2rem] font-semibold leading-tight tracking-tight md:text-5xl">{c.title}</h1>
 
-        <section className="space-y-3" data-testid="chat-thread">
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
+        {/* Side box: tell us about long-term conditions first (optional). Above the chat on phones, beside it on wide screens. */}
+        <aside className="order-first lg:order-last lg:sticky lg:top-44" data-testid="conditions-panel">
+          <button className={`${btnSecondary} w-full justify-between lg:hidden`} aria-expanded={panelOpen} onClick={() => setPanelOpen((o) => !o)} data-testid="panel-toggle">
+            {c.panelShow}<ArrowRight className={`h-5 w-5 transition-transform ${panelOpen ? 'rotate-90' : ''}`} />
+          </button>
+          <div className={`${card} space-y-3 p-4 ${panelOpen ? 'mt-2 block lg:mt-0' : 'hidden lg:block'}`}>
+            <div>
+              <h2 className="text-xl font-bold">{c.panelTitle}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{c.panelNote}</p>
+            </div>
+            <div className="grid gap-2">
+              {CONDITIONS.map((k) => (
+                <button key={k} role="checkbox" aria-checked={conditions.includes(k)} onClick={() => { toggleCondition(k); setConditionsKnown(false); }} data-testid={`panel-cond-${k}`}
+                  className={`min-h-11 rounded-2xl px-3 text-left text-base font-semibold ${choice(conditions.includes(k))}`}>{c.cond[k]}</button>
+              ))}
+              <button role="checkbox" aria-checked={conditionsKnown && conditions.length === 0} onClick={() => { setConditions([]); setConditionsKnown(false); }} data-testid="panel-cond-none"
+                className={`min-h-11 rounded-2xl px-3 text-left text-base font-semibold ${choice(conditionsKnown && conditions.length === 0)}`}>{c.condNone}</button>
+            </div>
+            <button className={`${btnPrimary} w-full`} onClick={saveConditions} data-testid="panel-save">{conditionsKnown ? c.panelSaved : c.panelSave}</button>
+          </div>
+        </aside>
+
+        <section className="min-w-0 space-y-3" data-testid="chat-thread">
           <div className={`${card} space-y-1 p-4`} data-testid="chat-intro">
             <p className="text-lg">{c.intro}</p>
             <p className="flex gap-2 text-base font-semibold"><Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" />{c.notDoctor}</p>
@@ -218,7 +262,7 @@ export default function ChatPage() {
                     <div className="mt-2 grid gap-2" role="radiogroup">
                       {AGE_GROUPS.map((a) => (
                         <button key={a} role="radio" aria-checked={age === a} data-testid={`age-${a}`}
-                          onClick={() => { setAge(a); setPregnant(false); setStep(a === 'adult' ? 'pregnant' : 'conditions'); }}
+                          onClick={() => { setAge(a); setPregnant(false); setStep(a === 'adult' ? 'pregnant' : 'done'); }}
                           className={`min-h-14 rounded-2xl px-4 text-left text-lg font-semibold ${choice(age === a)}`}>{c.age[a]}</button>
                       ))}
                     </div>
@@ -230,7 +274,7 @@ export default function ChatPage() {
                     <div className="mt-2 flex gap-2" role="radiogroup">
                       {([true, false] as const).map((v) => (
                         <button key={String(v)} role="radio" aria-checked={false} data-testid={`pregnant-${v ? 'yes' : 'no'}`}
-                          onClick={() => { setPregnant(v); setStep('conditions'); }}
+                          onClick={() => { setPregnant(v); setStep('done'); }}
                           className={`min-h-14 flex-1 rounded-2xl px-4 text-lg font-semibold ${choice(false)}`}>{v ? c.yes : c.no}</button>
                       ))}
                     </div>
@@ -247,7 +291,7 @@ export default function ChatPage() {
                       <button role="checkbox" aria-checked={conditions.length === 0} onClick={() => setConditions([])} data-testid="cond-none"
                         className={`min-h-12 rounded-2xl px-4 text-left text-base font-semibold ${choice(conditions.length === 0)}`}>{c.condNone}</button>
                     </div>
-                    <button className={`${btnPrimary} mt-3`} onClick={() => setStep('done')} data-testid="button-profile-next">{c.next}<ArrowRight className="h-6 w-6" /></button>
+                    <button className={`${btnPrimary} mt-3`} onClick={() => { setConditionsKnown(true); setStep('age'); }} data-testid="button-profile-next">{c.next}<ArrowRight className="h-6 w-6" /></button>
                   </fieldset>
                 )}
               </div>
@@ -268,7 +312,14 @@ export default function ChatPage() {
             )}
 
             {redFlag && <RedFlagCard flag={redFlag} c={c} onContinue={() => setRedFlag(null)} onReset={reset} />}
-            {guidance && <GuidanceCard g={guidance} c={c} t={t} paused={aiPaused} />}
+            {guidance && <GuidanceCard g={guidance} c={c} t={t} paused={aiPaused} medicine={shownMedicine} />}
+            {guidance && medicineNeedsInfo && (
+              <div className="rounded-3xl border border-[#CCD8EA] bg-[#E4ECF8] p-5" data-testid="medicine-needs-info">
+                <div className={kicker}>{c.medTitle}</div>
+                <p className="mt-2 text-lg">{c.medNeedInfo}</p>
+                <button className={`${btnSecondary} mt-3`} onClick={() => { setPanelOpen(true); document.querySelector('[data-testid=conditions-panel]')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }} data-testid="medicine-needs-info-btn">{c.medNeedInfoBtn}</button>
+              </div>
+            )}
             {guidance && (
               <div className="flex flex-col gap-3 sm:flex-row">
                 <button className={btnPrimary} onClick={() => window.print()} data-testid="button-chat-summary"><FileText className="h-6 w-6" />{c.summaryBtn}</button>
@@ -278,19 +329,20 @@ export default function ChatPage() {
             {guidance && <p className="flex gap-2 rounded-2xl border-2 border-accent/30 bg-secondary p-4 text-lg font-semibold text-secondary-foreground"><Info className="mt-1 h-5 w-5 shrink-0" />{t.disclaimer}</p>}
             <div ref={endRef} />
           </section>
+        </div>
       </main>
 
       {typing && (
-        <form className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 py-3 backdrop-blur print:hidden"
+        <form className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 py-3 backdrop-blur md:px-8 print:hidden"
           onSubmit={(e) => { e.preventDefault(); send(draft); }} data-testid="chat-form">
-          <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-10px_rgba(20,32,27,.35)]">
+          <div className="mx-auto max-w-5xl lg:pr-[22rem]"><div className="flex items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-10px_rgba(20,32,27,.35)]">
             <label htmlFor="chat-input" className="sr-only">{c.describe}</label>
             <input id="chat-input" data-testid="chat-input" value={draft} maxLength={500} autoComplete="off" placeholder={c.placeholder}
               onChange={(e) => setDraft(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-lg outline-none" />
             <button type="submit" disabled={!draft.trim()} aria-label={c.send} data-testid="chat-send"
               className="grid h-12 w-12 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"><Send className="h-5 w-5" /></button>
-          </div>
+          </div></div>
         </form>
       )}
 
@@ -341,11 +393,11 @@ function RedFlagCard({ flag, c, onContinue, onReset }: { flag: RedFlag; c: (type
   );
 }
 
-function GuidanceCard({ g, c, t, paused }: { g: Guidance; c: (typeof dictionaries)['en']['chat']; t: (typeof dictionaries)['en']; paused: boolean }) {
+function GuidanceCard({ g, c, t, paused, medicine }: { g: Guidance; c: (typeof dictionaries)['en']['chat']; t: (typeof dictionaries)['en']; paused: boolean; medicine: Guidance['medicine'] }) {
   const u = c.urgency[g.urgency];
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(MAPS_QUERY[g.doctor] + ' near me')}`;
   return (
-    <div className="space-y-4" data-testid="guidance" data-urgency={g.urgency} data-medicine={g.medicine ?? ''} data-fallback={g.fallback ? 'yes' : 'no'}>
+    <div className="space-y-4" data-testid="guidance" data-urgency={g.urgency} data-medicine={medicine ?? ''} data-fallback={g.fallback ? 'yes' : 'no'}>
       <div className={`rounded-3xl border-2 p-5 ${URGENCY_STYLE[g.urgency]}`}>
         <div className="font-mono text-xs font-semibold uppercase tracking-[0.1em]">{t.urgency}</div>
         <div className="mt-1 font-display text-3xl font-semibold leading-tight">{u.title}</div>
@@ -388,10 +440,10 @@ function GuidanceCard({ g, c, t, paused }: { g: Guidance; c: (typeof dictionarie
         </div>
       )}
 
-      {g.medicine && (
+      {medicine && (
         <div className="rounded-3xl border border-[#CCD8EA] bg-[#E4ECF8] p-5" data-testid="guidance-medicine">
           <div className={kicker}>{c.medTitle}</div>
-          <p className="mt-2 text-lg">{c.med[g.medicine]}</p>
+          <p className="mt-2 text-lg">{c.med[medicine]}</p>
         </div>
       )}
     </div>

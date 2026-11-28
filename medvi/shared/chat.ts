@@ -21,6 +21,8 @@ export const ChatProfile = z.object({
   ageGroup: z.enum([...AGE_GROUPS, 'unknown']),
   pregnant: z.boolean(),
   conditions: z.array(z.enum(CONDITIONS)).max(CONDITIONS.length),
+  // true only if the person was asked. An empty list with false means "not asked", not "none".
+  conditionsKnown: z.boolean(),
 });
 
 export const ChatBody = z.object({

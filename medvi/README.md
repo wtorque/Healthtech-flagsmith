@@ -35,8 +35,11 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
   outside the range it says to show both reports to the doctor; otherwise it only suggests mentioning them at the next visit.
   It never says a visit can be skipped. Off until the flag is turned ON in Flagsmith.
 - **`release_symptom_chat`**: **Symptom guide** (`#chat`). The user types symptoms (in the chat box on the home page, or on the page itself). Right after the first message the
-  chat asks three quick tap-questions inside the conversation (age group, pregnancy, long-term conditions); nothing goes to
-  the AI until they are answered, because code uses them to decide what is allowed. Then the AI asks follow-ups. Safety is decided in code, not by the AI
+  chat asks quick tap-questions inside the conversation: age group, and pregnancy for adults. If the words are vague ("I feel
+  low") it also asks about long-term conditions. A side box (above the chat on phones) lets people who already have a
+  condition say so first; the bot then asks age and pregnancy. Nothing goes to the AI until these are answered, because code
+  uses them to decide what is allowed. The medicine note is only ever shown after the person has actually been asked about
+  long-term conditions (`conditionsKnown`); otherwise a "tell us now" card opens the side box. Then the AI asks follow-ups. Safety is decided in code, not by the AI
   (`shared/safety.ts`, tested in `tests/safety.test.ts` and `tests/chat.test.ts`):
   emergency or self-harm wording (English, Hindi, Telugu) shows "Call 112 / 108" or Tele-MANAS 14416 before anything is
   sent; urgency can only be raised by the AI, never lowered below a code-set floor (e.g. any illness in a baby under 1 year

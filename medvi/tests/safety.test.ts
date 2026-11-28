@@ -4,7 +4,7 @@ import {
   type Profile, type RedFlagId,
 } from '../shared/safety';
 
-const adult: Profile = { ageGroup: 'adult', pregnant: false, conditions: [] };
+const adult: Profile = { ageGroup: 'adult', pregnant: false, conditions: [], conditionsKnown: true };
 
 describe('helplines', () => {
   it('uses the verified numbers', () => {
@@ -176,12 +176,34 @@ describe('medicineForConversation', () => {
 });
 
 describe('unknown profile (direct chat, quick questions skipped)', () => {
-  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [] };
+  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [], conditionsKnown: true };
   it('never gets a medicine note', () => {
     expect(medicineToMention(unknown, 'fever', null)).toBeNull();
     expect(medicineForConversation(unknown, 'fever', 'I have fever', null)).toBeNull();
   });
   it('is a valid profile over the network', () => {
     expect(isProfile(unknown)).toBe(true);
+  });
+});
+
+import { describesSymptom } from '../shared/safety';
+
+describe('conditions not asked', () => {
+  const notAsked: Profile = { ageGroup: 'adult', pregnant: false, conditions: [], conditionsKnown: false };
+  it('never gets a medicine note when we did not ask about long-term conditions', () => {
+    expect(medicineToMention(notAsked, 'fever', null)).toBeNull();
+    expect(medicineForConversation(notAsked, 'fever', 'I have fever', null)).toBeNull();
+  });
+  it('still gets it once asked and there are none', () => {
+    expect(medicineToMention({ ...notAsked, conditionsKnown: true }, 'fever', null)).toBe('paracetamol');
+  });
+});
+
+describe('describesSymptom', () => {
+  it('true when a concrete problem is named', () => {
+    for (const t of ['I feel fever', 'my knee pain', 'bukhar hai', 'पेट में दर्द है', 'జ్వరం ఉంది', 'I have a rash', 'cough since 3 days', 'sir dard']) expect(describesSymptom(t)).toBe(true);
+  });
+  it('false for vague words', () => {
+    for (const t of ['I feel low', 'something feels odd', 'mere ko kuch ajeeb sa lag raha hai', 'not feeling well', 'tabiyat theek nahi', 'मुझे कुछ अजीब लग रहा है', 'నాకు ఏదో తేడాగా ఉంది']) expect(describesSymptom(t)).toBe(false);
   });
 });

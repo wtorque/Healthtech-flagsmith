@@ -8,9 +8,9 @@ import { SAMPLE_REPORT, SAMPLE_REPORT_AFTER } from '@/lib/samples';
 import { FLAG } from '@/lib/flags';
 import { APP_NAME } from '@/lib/brand';
 
-const card = 'rounded-[1.25rem] border border-card-border bg-card shadow-[0_1px_0_hsl(42_26%_82%),0_12px_30px_-18px_hsl(168_40%_20%/.35)]';
-const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-primary px-6 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
-const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-accent/30 bg-secondary px-4 text-base font-semibold text-secondary-foreground hover:border-accent/60 disabled:opacity-50';
+const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
+const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
+const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-2 border-foreground bg-transparent px-5 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
 
 const TREND_STYLE: Record<Trend, string> = {
   better: 'bg-[#E2F1E6] text-[#1D6B3A]',
@@ -69,16 +69,16 @@ export default function ComparePage() {
 
   return (
     <div className="relative z-10 min-h-[100dvh]">
-      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <header className="sticky top-0 z-20 bg-background/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
           <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck className="h-6 w-6" /></div>
-            <div className="font-display text-2xl font-bold leading-none text-primary">{APP_NAME}</div>
+            <ShieldCheck className="h-8 w-8 text-primary" />
+            <div className="font-display text-[1.7rem] font-semibold leading-none">{APP_NAME}</div>
           </a>
-          <div role="radiogroup" aria-label={t.languageLabel} className="flex rounded-2xl border-2 border-border bg-card p-1">
+          <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 rounded-full bg-muted p-1">
             {(['en', 'hi', 'te'] as Lang[]).map((l) => (
               <button key={l} role="radio" aria-checked={lang === l} onClick={() => setLang(l)} data-testid={`button-lang-${l}`}
-                className={`min-h-11 rounded-xl px-3.5 text-base font-semibold ${lang === l ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-muted'}`}>
+                className={`min-h-11 rounded-full px-4 text-base font-semibold ${lang === l ? 'bg-foreground text-background' : 'text-foreground hover:bg-card'}`}>
                 {dictionaries[l].langName}
               </button>
             ))}
@@ -86,9 +86,9 @@ export default function ComparePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-4 px-4 pb-16 pt-6">
+      <main className="mx-auto max-w-6xl space-y-4 px-4 pb-16 pt-4 md:px-8">
         <a href="#" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary"><ArrowLeft className="h-5 w-5" />{t.compareBack}</a>
-        <h1 className="font-display text-[2rem] font-bold leading-tight md:text-5xl">{t.compareTitle}</h1>
+        <h1 className="font-display text-[2.4rem] font-semibold leading-tight tracking-tight md:text-6xl">{t.compareTitle}</h1>
 
         {!available ? (
           <p className={`${card} p-5 text-lg font-semibold`} data-testid="compare-unavailable">{t.compareUnavailable}</p>

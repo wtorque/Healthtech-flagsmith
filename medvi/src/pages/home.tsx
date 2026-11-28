@@ -18,10 +18,11 @@ type Reference = Awaited<ReturnType<typeof loadReference>>;
 type Step = 0 | 1 | 2 | 3;
 type Span = { start: number; end: number; type: string };
 
-const card = 'rounded-[1.25rem] border border-card-border bg-card shadow-[0_1px_0_hsl(42_26%_82%),0_12px_30px_-18px_hsl(168_40%_20%/.35)]';
-const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-primary px-6 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
-const btnSecondary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-accent/30 bg-secondary px-5 text-lg font-semibold text-secondary-foreground transition-transform active:scale-[.98] hover:border-accent/60';
-const btnGhost = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold text-muted-foreground hover:bg-muted';
+const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
+const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
+const btnSecondary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full border-2 border-foreground bg-transparent px-6 text-lg font-semibold text-foreground transition-transform active:scale-[.98] hover:bg-muted disabled:opacity-50';
+const btnGhost = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-4 text-base font-semibold text-muted-foreground hover:bg-muted';
+const kicker = 'font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary';
 
 function useVoice(lang: Lang) {
   const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(null);
@@ -237,19 +238,16 @@ export default function Home() {
 
   return (
     <div className="relative z-10 min-h-[100dvh]">
-      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 backdrop-blur print:hidden">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <header className="sticky top-0 z-20 bg-background/90 backdrop-blur print:hidden">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary text-primary-foreground"><ShieldCheck className="h-6 w-6" /></div>
-            <div>
-              <div className="font-display text-2xl font-bold leading-none text-primary" data-testid="text-brand">{APP_NAME}</div>
-              <div className="text-xs font-medium text-muted-foreground">{t.notTool}</div>
-            </div>
+            <ShieldCheck className="h-8 w-8 text-primary" />
+            <div className="font-display text-[1.7rem] font-semibold leading-none" data-testid="text-brand">{APP_NAME}</div>
           </div>
-          <div role="radiogroup" aria-label={t.languageLabel} className="flex rounded-2xl border-2 border-border bg-card p-1">
+          <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 rounded-full bg-muted p-1">
             {(['en', 'hi', 'te'] as Lang[]).map((l) => (
               <button key={l} role="radio" aria-checked={lang === l} onClick={() => changeLang(l)} data-testid={`button-lang-${l}`}
-                className={`min-h-11 rounded-xl px-3.5 text-base font-semibold transition-colors ${lang === l ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-muted'}`}>
+                className={`min-h-11 rounded-full px-4 text-base font-semibold transition-colors ${lang === l ? 'bg-foreground text-background' : 'text-foreground hover:bg-card'}`}>
                 {dictionaries[l].langName}
               </button>
             ))}
@@ -257,80 +255,113 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pb-16 pt-6 print:hidden">
+      <main className="mx-auto max-w-6xl px-4 pb-16 pt-2 md:px-8 print:hidden">
         <div ref={topRef} className="scroll-mt-24" />
-        <section className="rise mb-6">
-          <h1 className="font-display text-[2rem] font-bold leading-tight text-foreground md:text-5xl">{t.tagline}</h1>
-          <p className="mt-3 max-w-2xl text-lg text-muted-foreground">{t.intro}</p>
-        </section>
-
-        <ol className="mb-6 grid grid-cols-4 gap-2" aria-label={t.stepOf(step + 1)}>
-          {t.steps.map((s, i) => (
-            <li key={i} data-testid={`status-step-${i}`} aria-current={i === step ? 'step' : undefined}>
-              <div className={`h-2.5 rounded-full transition-colors duration-500 ${i <= step ? (i === step ? 'bg-accent' : 'bg-primary') : 'bg-muted'}`} />
-              <div className={`mt-2 flex flex-col items-center gap-1.5 text-sm font-semibold sm:flex-row md:text-base ${i === step ? 'text-accent' : i < step ? 'text-primary' : 'text-muted-foreground'}`}>
-                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${i <= step ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>{i + 1}</span>
-                <span className="text-center leading-snug sm:text-left">{s}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
+        {step > 0 && (
+          <ol className="mb-6 mt-2 flex gap-2" aria-label={t.stepOf(step + 1)}>
+            {t.steps.map((label, i) => (
+              <li key={i} className="flex-1" data-testid={`status-step-${i}`} aria-current={i === step ? 'step' : undefined}>
+                <div className={`h-1.5 rounded-full transition-colors duration-500 ${i <= step ? (i === step ? 'bg-foreground' : 'bg-primary') : 'bg-muted'}`} />
+                <div className={`mt-2 text-sm font-semibold md:text-base ${i === step ? 'text-foreground' : i < step ? 'text-primary' : 'text-muted-foreground'}`}>{i + 1}. {label}</div>
+              </li>
+            ))}
+          </ol>
+        )}
 
         {step === 0 && (
-          <section key="s0" className={`${card} rise p-5 md:p-8`}>
-            <h2 className="font-display text-2xl font-bold">{t.uploadTitle}</h2>
-            <p className="mt-1 text-base text-muted-foreground">{t.uploadHint}</p>
+          <div key="s0" className="rise">
             <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" data-testid="input-camera"
               onChange={(e) => onFile(e.target.files?.[0])} />
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" className="hidden" data-testid="input-file"
               onChange={(e) => onFile(e.target.files?.[0])} />
-            {progress !== null ? (
-              <div className="mt-6 rounded-2xl bg-secondary p-5" data-testid="status-reading" aria-live="polite">
-                <div className="flex items-center justify-between text-lg font-semibold text-secondary-foreground">
-                  <span>{t.reading}</span><span className="font-mono">{progress}%</span>
-                </div>
-                <div className="mt-3 h-3 overflow-hidden rounded-full bg-card">
-                  <div className="h-full origin-left rounded-full bg-accent transition-transform duration-300" style={{ transform: `scaleX(${progress / 100})` }} />
-                </div>
-              </div>
-            ) : (
-              <div className="mt-6 grid gap-3 md:grid-cols-2">
-                <button className={`${btnPrimary} min-h-20 text-xl`} onClick={() => cameraRef.current?.click()} data-testid="button-take-photo">
-                  <Camera className="h-7 w-7" />{t.takePhoto}
-                </button>
-                <button className={`${btnSecondary} min-h-20 text-xl`} onClick={() => fileRef.current?.click()} data-testid="button-choose-file">
-                  <FileUp className="h-7 w-7" />{t.chooseFile}
-                </button>
-              </div>
-            )}
-            {fileError && (
-              <div role="alert" className="mt-4 flex gap-3 rounded-2xl border-2 border-[#E9C27A] bg-[#FFF1D6] p-4 text-lg text-[#7A4E00]" data-testid="text-file-error">
-                <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" />{t.errors[fileError]}
-              </div>
-            )}
-            <div className="mt-8 border-t border-dashed border-border pt-5">
-              <p className="mb-3 text-base font-semibold text-muted-foreground">{t.orSample}</p>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <button className={btnGhost + ' border-2 border-border bg-background text-foreground'} disabled={progress !== null} onClick={() => loadSample(SAMPLE_REPORT)} data-testid="button-sample-report">
-                  <FileText className="h-5 w-5" />{t.sampleReport}
-                </button>
-                <button className={btnGhost + ' border-2 border-border bg-background text-foreground'} disabled={progress !== null} onClick={() => loadSample(SAMPLE_PRESCRIPTION)} data-testid="button-sample-prescription">
-                  <Pill className="h-5 w-5" />{t.samplePrescription}
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
 
-        {step === 0 && compareOn && (
-          <a href="#compare" className="mt-4 flex min-h-16 items-center justify-center gap-2 rounded-2xl border-2 border-accent/30 bg-secondary px-5 text-lg font-semibold text-secondary-foreground hover:border-accent/60" data-testid="link-compare">
-            <ArrowRight className="h-5 w-5" />{t.compareEntry}
-          </a>
+            <section className="grid items-center gap-10 py-6 md:grid-cols-[1.15fr_1fr] md:gap-14 md:py-14">
+              <div>
+                <h1 className="font-display text-[2.7rem] font-semibold leading-[1.04] tracking-tight md:text-[4.4rem]">{t.heroTitle}</h1>
+                <p className="mt-5 max-w-xl text-xl leading-relaxed text-muted-foreground">{t.intro}</p>
+                <div className="mt-6 flex flex-wrap gap-2.5">
+                  <span className="rounded-full bg-[#E4ECF8] px-4 py-2 text-base font-semibold text-[#1E4E86]">{t.chipPhone}</span>
+                  <span className="rounded-full bg-[#DDF0E8] px-4 py-2 text-base font-semibold text-[#14513F]">{t.chipMedicines}</span>
+                  <span className="rounded-full bg-[#F7E4EA] px-4 py-2 text-base font-semibold text-[#7A2B45]">English · हिन्दी · తెలుగు</span>
+                </div>
+                {progress !== null ? (
+                  <div className="mt-8 rounded-3xl bg-secondary p-5" data-testid="status-reading" aria-live="polite">
+                    <div className="flex items-center justify-between text-lg font-semibold text-secondary-foreground">
+                      <span>{t.reading}</span><span className="font-mono">{progress}%</span>
+                    </div>
+                    <div className="mt-3 h-3 overflow-hidden rounded-full bg-card">
+                      <div className="h-full origin-left rounded-full bg-accent transition-transform duration-300" style={{ transform: `scaleX(${progress / 100})` }} />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-8 flex flex-wrap gap-3">
+                    <button className={btnPrimary} onClick={() => fileRef.current?.click()} data-testid="button-choose-file">
+                      <FileUp className="h-6 w-6" />{t.addReport}
+                    </button>
+                    <button className={btnSecondary} onClick={() => cameraRef.current?.click()} data-testid="button-take-photo">
+                      <Camera className="h-6 w-6" />{t.takePhoto}
+                    </button>
+                  </div>
+                )}
+                {fileError && (
+                  <div role="alert" className="mt-4 flex gap-3 rounded-2xl border-2 border-[#E9C27A] bg-[#FFF1D6] p-4 text-lg text-[#7A4E00]" data-testid="text-file-error">
+                    <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" />{t.errors[fileError]}
+                  </div>
+                )}
+                <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-base font-semibold text-muted-foreground">{t.orSample}:</span>
+                  <button className={`${btnGhost} underline underline-offset-4`} disabled={progress !== null} onClick={() => loadSample(SAMPLE_REPORT)} data-testid="button-sample-report">
+                    <FileText className="h-5 w-5" />{t.sampleReport}
+                  </button>
+                  <button className={`${btnGhost} underline underline-offset-4`} disabled={progress !== null} onClick={() => loadSample(SAMPLE_PRESCRIPTION)} data-testid="button-sample-prescription">
+                    <Pill className="h-5 w-5" />{t.samplePrescription}
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-[2rem] p-7 shadow-[0_30px_60px_-30px_rgba(32,106,89,.35)] md:p-9" style={{ background: 'linear-gradient(135deg,#F8DEE6 0%,#E4ECF8 52%,#D6EEE3 100%)' }}>
+                <div className="font-display text-2xl font-semibold">{APP_NAME}</div>
+                <dl className="mt-5 font-mono text-[0.8rem] tracking-wide md:text-sm">
+                  {([[t.rcpReport, t.rcpReportV], [t.rcpMeds, t.rcpMedsV], [t.rcpPrivacy, t.rcpPrivacyV], [t.rcpDoctor, t.rcpDoctorV]] as const).map(([label, value]) => (
+                    <div key={label} className="flex items-baseline gap-2 py-2.5">
+                      <dt>{label}</dt>
+                      <span className="flex-1 border-b-2 border-dotted border-foreground/30" aria-hidden="true" />
+                      <dd className="font-semibold text-accent">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-5 font-mono text-xs text-muted-foreground">{t.footer}</p>
+              </div>
+            </section>
+
+            <section className="py-6">
+              <h2 className="font-display text-3xl font-medium italic md:text-4xl">{t.whatToDo}</h2>
+              <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <button onClick={() => fileRef.current?.click()} className="flex flex-col items-start gap-2 rounded-3xl border border-[#CCD8EA] bg-[#E4ECF8] p-6 text-left transition-transform active:scale-[.99]" data-testid="card-report">
+                  <span className="text-2xl font-bold">{t.cardReportTitle}</span>
+                  <span className="flex-1 text-lg text-muted-foreground">{t.cardReportText}</span>
+                  <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
+                </button>
+                <button onClick={() => fileRef.current?.click()} className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="card-medicines">
+                  <span className="text-2xl font-bold">{t.cardMedsTitle}</span>
+                  <span className="flex-1 text-lg text-muted-foreground">{t.cardMedsText}</span>
+                  <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
+                </button>
+                {compareOn && (
+                  <a href="#compare" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-compare">
+                    <span className="text-2xl font-bold">{t.compareEntry}</span>
+                    <span className="flex-1 text-lg text-muted-foreground">{t.cardCompareText}</span>
+                    <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
+                  </a>
+                )}
+              </div>
+            </section>
+          </div>
         )}
 
         {step === 1 && (
           <section key="s1" className={`${card} rise p-5 md:p-8`}>
-            <h2 className="font-display text-2xl font-bold">{t.readTitle}</h2>
+            <h2 className="font-display text-3xl font-semibold tracking-tight">{t.readTitle}</h2>
             <p className="mt-1 text-base text-muted-foreground">{t.readHint}</p>
             <label htmlFor="report-text" className="mt-4 block text-base font-semibold">{t.textLabel}</label>
             <textarea id="report-text" value={text} maxLength={30000} onChange={(e) => { setText(e.target.value); setTextError(false); }}
@@ -349,7 +380,7 @@ export default function Home() {
         {step === 2 && protection && (
           <section key="s2" className={`${card} rise p-5 md:p-8`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-2xl font-bold">{t.protectTitle}</h2>
+              <h2 className="font-display text-3xl font-semibold tracking-tight">{t.protectTitle}</h2>
               <span className="rounded-full bg-[#CFE6DD] px-4 py-2 text-lg font-bold text-[#14513F]" data-testid="text-hidden-count">
                 {t.hiddenCount(protection.count)}
               </span>
@@ -383,7 +414,7 @@ export default function Home() {
         {step === 3 && protection && (
           <section key="s3" className="rise space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-3xl font-bold">{t.explainTitle}</h2>
+              <h2 className="font-display text-4xl font-semibold tracking-tight">{t.explainTitle}</h2>
               <div className="flex gap-2">
                 {result && voice.available && (
                   <button className={btnSecondary + ' min-h-12'} onClick={() => (voice.speaking ? voice.stop() : voice.speak(listenText))} data-testid="button-listen">
@@ -430,7 +461,7 @@ export default function Home() {
 
                 {result.findings.length > 0 && (
                   <div className={`${card} p-5 md:p-6`}>
-                    <h3 className="mb-3 text-base font-bold uppercase tracking-wide text-primary">{t.findings}</h3>
+                    <h3 className="mb-3 font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary">{t.findings}</h3>
                     <ul className="divide-y divide-border">
                       {result.findings.map((f, i) => (
                         <li key={i} className="py-3" data-testid={`row-finding-${i}`}>
@@ -450,7 +481,7 @@ export default function Home() {
 
                 {result.medicine_notes.length > 0 && (
                   <div className={`${card} p-5 md:p-6`}>
-                    <h3 className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wide text-primary"><Pill className="h-5 w-5" />{t.medicines}</h3>
+                    <h3 className="mb-3 flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary"><Pill className="h-5 w-5" />{t.medicines}</h3>
                     <ul className="space-y-3">
                       {result.medicine_notes.map((m, i) => (
                         <li key={i} className="rounded-xl bg-background p-3" data-testid={`row-medicine-${i}`}>
@@ -467,7 +498,7 @@ export default function Home() {
 
             {result && !pending && (
               <div className={`${card} p-5 md:p-6`}>
-                <h3 className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wide text-primary"><HelpCircle className="h-5 w-5" />{t.questions}</h3>
+                <h3 className="mb-3 flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary"><HelpCircle className="h-5 w-5" />{t.questions}</h3>
                 <ol className="space-y-2">
                   {result.questions_for_doctor.map((q, i) => (
                     <li key={i} className="flex gap-3 text-lg" data-testid={`text-question-${i}`}>
@@ -480,12 +511,14 @@ export default function Home() {
           </section>
         )}
 
-        <section className="mt-10 rounded-[1.25rem] bg-primary p-6 text-primary-foreground md:p-8" data-testid="section-privacy">
-          <h2 className="flex items-center gap-2 font-display text-2xl font-bold"><Lock className="h-6 w-6" />{t.privacyTitle}</h2>
-          <ul className="mt-4 grid gap-3 md:grid-cols-2">
+        <section className="mt-12 rounded-[2rem] bg-foreground p-7 text-background md:p-12" data-testid="section-privacy">
+          <div className="font-mono text-xs tracking-[0.1em] text-[#9ED8C2]">{t.promiseKicker}</div>
+          <h2 className="mt-3 font-display text-3xl font-medium leading-tight md:text-5xl">{t.promiseTitle}</h2>
+          <p className="mt-3 text-lg text-background/75">{t.privacyTitle}</p>
+          <ul className="mt-6 grid gap-4 md:grid-cols-2">
             {t.privacy.map((p, i) => (
-              <li key={i} className="flex gap-3 rounded-xl bg-primary-foreground/10 p-3 text-lg">
-                <ShieldCheck className="mt-1 h-5 w-5 shrink-0" />{p}
+              <li key={i} className="flex gap-3 text-lg leading-snug">
+                <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-[#9ED8C2]" />{p}
               </li>
             ))}
           </ul>
@@ -493,7 +526,7 @@ export default function Home() {
       </main>
 
       {result && <DoctorSummaryPrint result={result} t={t} lang={lang} medicines={medicines} interactions={interactions} />}
-      <footer className="border-t border-border bg-muted/60 px-4 py-6 text-center print:hidden">
+      <footer className="px-4 py-8 text-center print:hidden">
         <p className="text-lg font-bold" data-testid="text-footer">{t.footer}</p>
         <p className="mt-1 text-base text-muted-foreground">{t.disclaimer}</p>
       </footer>
@@ -502,21 +535,25 @@ export default function Home() {
 }
 
 function StatusPill({ status, label }: { status: 'low' | 'normal' | 'high'; label: string }) {
-  const c = { low: 'bg-[#E1ECF7] text-[#1E4E86]', normal: 'bg-[#E2F1E6] text-[#1D6B3A]', high: 'bg-[#FBE4DD] text-[#A3361B]' }[status];
-  return <span className={`rounded-full px-3 py-1 text-base font-bold ${c}`}>{label}</span>;
+  const c = { low: ['#2B5F8A', '#1E4E86'], normal: ['#1D6B3A', '#1D6B3A'], high: ['#A3361B', '#A3361B'] }[status];
+  return (
+    <span className="inline-flex items-center gap-2 text-base font-bold" style={{ color: c[1] }}>
+      <span className="h-3 w-3 rounded-full" style={{ background: c[0] }} aria-hidden="true" />{label}
+    </span>
+  );
 }
 
 function UrgencyCard({ level, title, label, reason }: { level: 'green' | 'yellow' | 'red'; title: string; label: string; reason: string }) {
-  const c = {
-    green: 'border-[#9CCBAA] bg-[#E2F1E6] text-[#1D6B3A]',
-    yellow: 'border-[#E9C27A] bg-[#FFF1D6] text-[#7A4E00]',
-    red: 'border-[#E3A39E] bg-[#FBE0DE] text-[#9B1C14]',
+  const bg = {
+    green: 'linear-gradient(135deg,#DDF0E8 0%,#E4ECF8 100%)',
+    yellow: 'linear-gradient(135deg,#FCEBC9 0%,#F8DEE6 60%,#E4ECF8 100%)',
+    red: 'linear-gradient(135deg,#F8D3CF 0%,#F8DEE6 100%)',
   }[level];
   return (
-    <div className={`rounded-[1.25rem] border-2 p-5 md:p-6 ${c}`} data-testid="card-urgency">
-      <h3 className="flex items-center gap-2 text-base font-bold uppercase tracking-wide"><Stethoscope className="h-5 w-5" />{title}</h3>
-      <p className="mt-1 font-display text-2xl font-bold">{label}</p>
-      <p className="mt-1 text-lg text-foreground">{reason}</p>
+    <div className="rounded-[2rem] p-6 md:p-8" style={{ background: bg }} data-testid="card-urgency">
+      <h3 className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.1em] text-foreground/80"><Stethoscope className="h-4 w-4" />{title}</h3>
+      <p className="mt-2 font-display text-3xl font-semibold leading-tight md:text-4xl">{label}</p>
+      <p className="mt-2 text-lg leading-relaxed text-foreground">{reason}</p>
     </div>
   );
 }
@@ -530,7 +567,7 @@ function SafetySection({ t, lang, refState, refIsEmpty, medicines, interactions,
 }) {
   return (
     <div className={`${card} p-5 md:p-6`} data-testid="section-safety">
-      <h3 className="mb-3 flex items-center gap-2 text-base font-bold uppercase tracking-wide text-primary"><ShieldCheck className="h-5 w-5" />{t.safety}</h3>
+      <h3 className="mb-3 flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary"><ShieldCheck className="h-5 w-5" />{t.safety}</h3>
       <p className="mb-4 text-base text-muted-foreground" data-testid="notice-starter-reference">{t.starterNote}</p>
       {refState === 'loading' && <p className="text-lg text-muted-foreground">{t.refLoading}</p>}
       {refState === 'failed' && <p role="alert" className="text-lg font-semibold text-[#7A4E00]">{t.refFailed}</p>}
@@ -597,7 +634,7 @@ function ResultLead({ result, t, onDoctorSummary }: { result: ExplainResponse; t
   const urgencyFirst = flag?.value === LAYOUT.urgencyFirst;
   const summary = (
     <div key="summary" className={`${card} p-5 md:p-6`}>
-      <h3 className="text-base font-bold uppercase tracking-wide text-primary">{t.summary}</h3>
+      <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary">{t.summary}</h3>
       <p className="mt-2 text-xl leading-relaxed" data-testid="text-summary">{result.summary}</p>
     </div>
   );
@@ -623,7 +660,7 @@ function DoctorSummaryPrint({ result, t, lang, medicines, interactions }: {
   const h2 = 'mt-5 text-lg font-bold';
   return (
     <section className="hidden p-6 text-black print:block" data-testid="print-doctor-summary">
-      <h1 className="font-display text-3xl font-bold">{t.doctorSummaryTitle}</h1>
+      <h1 className="font-display text-4xl font-semibold tracking-tight">{t.doctorSummaryTitle}</h1>
       <p className="mt-1 text-base">{APP_NAME} · {date}</p>
       <p className="mt-1 text-sm">{t.doctorSummaryNote}</p>
       <h2 className={h2}>{t.summary}</h2>

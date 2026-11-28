@@ -26,24 +26,24 @@
 
 /* One warm, high-contrast light theme, tuned for older eyes and bright sunlight. */
 :root {
-  --background: 42 39% 94%;
-  --foreground: 165 21% 14%;
-  --border: 42 26% 82%;
-  --card: 43 100% 98%;
+  --background: 48 33% 97%;
+  --foreground: 160 24% 10%;
+  --border: 50 21% 86%;
+  --card: 0 0% 100%;
   --card-foreground: 165 21% 14%;
-  --card-border: 42 26% 82%;
+  --card-border: 50 21% 86%;
   --primary: 168 55% 27%;
   --primary-foreground: 43 100% 98%;
-  --secondary: 200 36% 92%;
-  --secondary-foreground: 206 56% 27%;
-  --muted: 42 33% 89%;
-  --muted-foreground: 152 7% 34%;
-  --accent: 207 52% 36%;
+  --secondary: 216 48% 94%;
+  --secondary-foreground: 214 63% 33%;
+  --muted: 52 24% 92%;
+  --muted-foreground: 150 8% 32%;
+  --accent: 214 63% 33%;
   --accent-foreground: 43 100% 98%;
   --destructive: 4 71% 41%;
   --destructive-foreground: 43 100% 98%;
-  --input: 41 24% 75%;
-  --ring: 207 52% 36%;
+  --input: 46 18% 72%;
+  --ring: 214 63% 33%;
   --app-font-sans: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
   --app-font-serif: 'Fraunces', 'Noto Sans Devanagari', 'Noto Sans Telugu', Georgia, serif;
   --app-font-mono: 'JetBrains Mono', 'Noto Sans Devanagari', 'Noto Sans Telugu', monospace;
@@ -56,8 +56,6 @@
 }
 
 html { font-size: 18px; }
-body { background-image: radial-gradient(ellipse at 10% -10%, hsl(168 40% 85% / .55), transparent 55%), radial-gradient(ellipse at 110% 10%, hsl(207 50% 86% / .5), transparent 50%); background-attachment: fixed; }
-body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.05; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .font-display { font-family: var(--app-font-serif); }
 .mask-tag { background:#CFE6DD; color:#14513F; border-radius:4px; padding:0 3px; font-weight:600; }
 .orig-mark { background:#FBE4A8; border-radius:3px; padding:0 2px; }

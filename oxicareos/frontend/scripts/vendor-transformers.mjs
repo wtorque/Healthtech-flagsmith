@@ -1,7 +1,8 @@
 // Self-hosts the transformers.js browser bundle and its ONNX Runtime WASM under public/vendor,
 // so on-device voice (Whisper) loads no code from a third-party CDN. Only model weights are
 // downloaded from huggingface.co, once, and no audio ever leaves the device.
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 const nm = path.join(process.cwd(), 'node_modules');
@@ -19,7 +20,8 @@ const files = [
 ];
 for (const [from, name] of files) {
   const to = path.join(out, name);
-  if (existsSync(to) && statSync(to).size === statSync(from).size) continue;
+  const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
+  if (existsSync(to) && hash(to) === hash(from)) continue;
   copyFileSync(from, to);
   console.log(`vendor: ${name}`);
 }

@@ -8,6 +8,11 @@ import { env, pipeline } from '/vendor/transformers/transformers.min.js';
 // Urdu script; whisper-small (249 MB) gets Hindi right in Devanagari. Telugu was not usable with
 // either, so it is not offered (the page asks Telugu speakers to type).
 const MODEL_BY_LANG = { en: 'onnx-community/whisper-base', hi: 'onnx-community/whisper-small' };
+// Pinned commits (checked 2026-11-29), so a change on the model hub cannot change what runs here.
+const REVISION = {
+  'onnx-community/whisper-base': '27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c',
+  'onnx-community/whisper-small': '36050c46d777d46dc4b5f43f6d90574fc38f8732',
+};
 const LANGUAGE = { en: 'english', hi: 'hindi' };
 
 env.allowLocalModels = false;
@@ -28,6 +33,7 @@ function loadModel(lang) {
     promise = pipeline('automatic-speech-recognition', model, {
       dtype: 'q8',
       device: 'wasm',
+      revision: REVISION[model],
       progress_callback: (p) => {
         if (p.status === 'progress' && p.file && p.total) {
           progressByFile.set(p.file, { loaded: p.loaded, total: p.total });

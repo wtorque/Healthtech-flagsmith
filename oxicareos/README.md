@@ -16,6 +16,12 @@ their medical reports than the traditional report table?
 | Guardrails | `report_access_failed` rate, time to access (median / p75) |
 | Analysis | Two-proportion z-test, 95% CI on B − A, relative lift, minimum 30 exposed per arm |
 
+**One journey, one platform:** a visitor describes symptoms (typed or spoken, in English, Hindi
+or Telugu), the symptom check says how urgent it is and which doctor to see, they sign up and
+book, the doctor examines and orders tests, the lab releases the report, the patient reads it
+with the AI assistant and orders prescribed medicines. The symptom check is ported from our
+sister app MediSamajh ([`docs/symptom-chat.md`](docs/symptom-chat.md)).
+
 Full write-up: [`docs/HACKATHON.md`](docs/HACKATHON.md). Flagsmith setup:
 [`docs/flagsmith-setup.md`](docs/flagsmith-setup.md). Progress log: [`PROGRESS.md`](PROGRESS.md).
 
@@ -96,6 +102,12 @@ FLAGSMITH_ENABLE_EVENTS=true
 | `doctor_ai_summary` | Standard | OFF (not built; UI says so) |
 | `diagnostic_booking` | Standard | ON |
 | `pharmacy_ordering` | Standard | ON |
+| `symptom_chat` | Standard | OFF (public symptom check) |
+| `symptom_chat_voice` | Standard | OFF (on-device voice input) |
+| `patient_signup` | Standard | OFF (patient self sign-up) |
+
+`npm run flagsmith:provision` (with `FLAGSMITH_ADMIN_API_KEY`) creates all of these, and
+`npm run flagsmith:check` verifies them live.
 
 ### AI health assistant (free, local)
 
@@ -122,11 +134,28 @@ Safety order on every message:
 
 Contract and details: [`docs/ai-assistant-contract.md`](docs/ai-assistant-contract.md).
 
+### Symptom check and voice (public, no account)
+
+Open http://localhost:3000/symptom-check.
+
+- **Safety in code.** Red flags (English, Hindi, Hinglish, Telugu), urgency floors and the
+  medicine gate are decided by code, not the model. An emergency message is answered in the
+  browser before anything is sent.
+- **Nothing stored.** Personal details are masked in the browser and again on the server.
+- **Voice runs on the device.** Open-source Whisper via transformers.js in a Web Worker:
+  `whisper-base` for English, `whisper-small` for Hindi.
+  - Audio is never uploaded. The runtime is self-hosted under `/vendor`. Model weights
+    download once from Hugging Face, at pinned revisions.
+  - The text lands in the input box so the person can check it before sending.
+  - Telugu voice is not offered yet, because the open models were not accurate enough.
+- **Booking hand-off.** "Talk to a doctor" goes to sign-in or sign-up. The consultation form
+  arrives pre-filled with the summary and a matching doctor, and the patient can edit it.
+
 ### Tests and builds
 
 ```bash
-cd backend  && npm run build && npm test     # 69 tests
-cd frontend && npm run build                 # production build, 29 routes
+cd backend  && npm run build && npm test     # 191 tests
+cd frontend && npm test && npm run build     # 8 tests; production build, 31 routes
 ```
 
 ---
@@ -144,6 +173,10 @@ All patient data is illustrative. Change every password and secret before any re
 
 ## Demo flow (about 7 minutes)
 
+0. **Visitor → /symptom-check** (signed out). Choose adult, then tap **Speak** and say
+   "I have fever and body pain since two days" (or type it). Answer 1–3 tap questions to get
+   urgency, doctor type and questions for the doctor. Try "chest pain" to see the emergency
+   card. Then **Create account**: the consultation form opens pre-filled.
 1. **Admin → Experiments.** Hypothesis, status, and demo-account Flagsmith identities. In
    Flagsmith → Identities, set overrides **before** each account's first visit to *My reports*:
    Priya → `B`, Rajesh → `A`.
@@ -170,6 +203,8 @@ analysis. Its numbers demonstrate the pipeline; they are **not** evidence for th
 
 | Module | Description |
 |--------|-------------|
+| Symptom check | Public, multilingual, voice on device, code-decided safety, hand-off to booking |
+| Patient sign-up | Self sign-up (PATIENT role only, 18+), behind the `patient_signup` flag |
 | Patient portal | Overview, reports (A/B), appointments, diagnostics, prescriptions, history, privacy and consent, AI assistant |
 | Doctor workspace | Requests, consented record, notes, follow-up, test orders, prescriptions, report review |
 | Diagnostics | Catalogue → order → sample → processing → results → doctor review |

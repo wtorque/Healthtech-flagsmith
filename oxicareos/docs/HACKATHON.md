@@ -22,6 +22,7 @@ who sees what.
 | Prescription-linked pharmacy ordering + pharmacist queue | **New**. **Demonstration workflow**: no licensed pharmacy partner is connected. |
 | Flagsmith flags, experiment, exposure/conversion tracking, results dashboard | **New** |
 | AI health assistant | **New, live via a local open-source model** (Ollama, `qwen3.5:4b`, `AI_PROVIDER=ollama`). Consent-gated, local emergency screen before any model call, guardrail prompt (no diagnosis, no prescribing), no identifiers sent. Without Ollama the UI shows a clean "unavailable, retry" state. See `docs/ai-assistant-contract.md`. |
+| Symptom check + voice + sign-up | **New.** Ported from sister app MediSamajh: public, multilingual; code decides safety; local model asks questions; on-device Whisper voice; booking hand-off; patient self sign-up. See `docs/symptom-chat.md`. |
 | Simulated experiment traffic | **Synthetic.** `npm run db:seed:experiment` creates 200 simulated patients with assumed behaviour rates, reported only under *Synthetic / demo*. It demonstrates the analysis pipeline and is not evidence for the hypothesis. |
 | `doctor_ai_summary` | Flag wired; shows "not connected". No summaries are generated. |
 | Demo patients and their clinical data | **Synthetic**. Accounts are `isSynthetic=true`; values are illustrative. |
@@ -199,6 +200,10 @@ Then follow `docs/flagsmith-setup.md` to create the five flags and add `FLAGSMIT
 
 ## 6. Demo script (≈ 7 minutes)
 
+0. **Symptom check** (signed out): `/symptom-check`. Speak or type symptoms, answer the tap
+   questions, get urgency and doctor type. Try "chest pain" for the emergency card. Then
+   **Create account**: the consultation form is pre-filled. Show the three new flags in
+   Flagsmith (`symptom_chat`, `symptom_chat_voice`, `patient_signup`) and toggle voice off live.
 1. **Existing product** — sign in as admin: staff dashboard, patients, rooms (unchanged).
 2. **Flagsmith** — show the project: 5 features, `patient_report_access_experiment` multivariate A/B 50/50.
 3. **Experiments page** (admin) — hypothesis, status *Running*, demo-account identities. Copy Priya's and Rajesh's identities; in Flagsmith set identity overrides Priya → `B`, Rajesh → `A` (do this before their first visit).

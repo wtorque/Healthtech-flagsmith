@@ -25,6 +25,9 @@ Create each feature with **exactly** these IDs (Features → Create Feature):
 | `doctor_ai_summary` | Standard | OFF | OFF | AI summary card in the doctor workspace |
 | `diagnostic_booking` | Standard | ON | ON | Patients book sample-collection times |
 | `pharmacy_ordering` | Standard | ON | ON | Patients request prescribed medicines |
+| `symptom_chat` | Standard | ON | OFF | Public symptom check (environment flag, no identity) |
+| `symptom_chat_voice` | Standard | ON | OFF | On-device voice input in the symptom check |
+| `patient_signup` | Standard | ON | OFF | Patient self sign-up |
 
 ### The experiment flag
 

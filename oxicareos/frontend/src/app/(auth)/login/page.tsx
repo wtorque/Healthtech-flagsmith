@@ -14,7 +14,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { API_BASE } from "@/lib/api";
-import { homeFor } from "@/lib/session";
+import { afterSignIn } from "@/lib/session";
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
@@ -46,7 +46,7 @@ export default function LoginPage() {
       // Store token and redirect
       localStorage.setItem("accessToken", data.data.accessToken);
       localStorage.setItem("user", JSON.stringify(data.data.user));
-      window.location.href = homeFor(data.data.user.role);
+      window.location.href = afterSignIn(data.data.user.role, new URLSearchParams(window.location.search).get("next"));
     } catch {
       setError("Unable to connect to server. Please try again.");
     } finally {
@@ -435,6 +435,23 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+
+        {/* Patients: self sign-up and the public symptom check */}
+        <div style={{ marginTop: "20px", display: "grid", gap: "8px", textAlign: "center", fontSize: "13px", color: "#64748B" }}>
+          <p>
+            New patient?{" "}
+            <Link href="/signup" style={{ color: "#2563EB", fontWeight: 600 }}>
+              Create an account
+            </Link>
+          </p>
+          <p>
+            Not feeling well?{" "}
+            <Link href="/symptom-check" style={{ color: "#2563EB", fontWeight: 600 }}>
+              Check your symptoms
+            </Link>{" "}
+            (no account needed)
+          </p>
+        </div>
 
         {/* Demo credentials */}
         <div

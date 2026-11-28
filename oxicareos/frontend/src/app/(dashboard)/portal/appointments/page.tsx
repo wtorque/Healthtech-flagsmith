@@ -7,6 +7,7 @@ import { formatDate } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { doctorName, type DoctorSummary } from "@/types/portal";
 import { EmergencyBanner, ErrorCard, Notice, StatusBadge, sectionTitle } from "@/components/portal/common";
+import { matchDoctor, takeHandoff, type ConsultHandoff } from "@/lib/symptom/handoff";
 
 interface Appointment {
   id: string;
@@ -37,8 +38,24 @@ function RequestConsultation({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
   const [emergency, setEmergency] = useState<string | null>(null);
 
+  const [fromSymptomCheck, setFromSymptomCheck] = useState<ConsultHandoff | null>(null);
+
   useEffect(() => {
-    portalApi.doctors().then((r) => setDoctors(r.data as DoctorSummary[])).catch(() => setError("Could not load doctors."));
+    // Summary from the public symptom check (sessionStorage, used once). The patient reviews it here.
+    const handoff = takeHandoff();
+    if (handoff) {
+      setFromSymptomCheck(handoff); // eslint-disable-line react-hooks/set-state-in-effect -- one-time read of the hand-off
+      setForm((f) => ({ ...f, reason: handoff.reason }));
+    }
+    portalApi
+      .doctors()
+      .then((r) => {
+        const list = r.data as DoctorSummary[];
+        setDoctors(list);
+        const match = handoff ? matchDoctor(list, handoff.doctorType) : null;
+        if (match) setForm((f) => (f.doctorId ? f : { ...f, doctorId: match.id }));
+      })
+      .catch(() => setError("Could not load doctors."));
   }, []);
 
   const submit = async (e: React.FormEvent) => {
@@ -53,6 +70,7 @@ function RequestConsultation({ onDone }: { onDone: () => void }) {
       if (data.emergency) setEmergency(data.emergency.guidance);
       toast("success", res.message ?? "Consultation requested");
       setForm((f) => ({ ...f, reason: "" }));
+      setFromSymptomCheck(null);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -65,6 +83,13 @@ function RequestConsultation({ onDone }: { onDone: () => void }) {
     <Card>
       <h2 style={sectionTitle}>Request a consultation</h2>
       {emergency && <div style={{ marginBottom: 14 }}><EmergencyBanner guidance={emergency} /></div>}
+      {fromSymptomCheck && (
+        <div style={{ marginBottom: 14 }}>
+          <Notice>
+            We added the summary from your symptom check{fromSymptomCheck.urgency === "doctor_now" || fromSymptomCheck.urgency === "emergency" ? " — it suggested seeing a doctor today, so choose the earliest time" : ""}. Check it and change anything before you send.
+          </Notice>
+        </div>
+      )}
       <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
           <div>
@@ -92,7 +117,7 @@ function RequestConsultation({ onDone }: { onDone: () => void }) {
         </div>
         <div>
           <label className="label" htmlFor="reason">Reason for visit</label>
-          <textarea id="reason" className="input" rows={3} minLength={3} maxLength={1000} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Briefly describe your symptoms or what you want to discuss" style={{ resize: "vertical" }} />
+          <textarea id="reason" className="input" rows={fromSymptomCheck ? 6 : 3} minLength={3} maxLength={1000} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Briefly describe your symptoms or what you want to discuss" style={{ resize: "vertical" }} />
         </div>
         <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, color: "var(--text-secondary)" }}>
           <input type="checkbox" checked={form.shareRecords} onChange={(e) => setForm({ ...form, shareRecords: e.target.checked })} style={{ marginTop: 3 }} />

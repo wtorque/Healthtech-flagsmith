@@ -13,6 +13,10 @@ export const FEATURES = {
   doctor_ai_summary: { fallbackEnabled: false, description: 'AI-generated patient summary for doctors' },
   diagnostic_booking: { fallbackEnabled: true, description: 'Patients schedule sample collection for ordered tests' },
   pharmacy_ordering: { fallbackEnabled: true, description: 'Patients request prescribed medicines' },
+  // Public (no account) features are evaluated from environment flags only: no identity, no traits.
+  symptom_chat: { fallbackEnabled: false, description: 'Public symptom check (local AI, code-decided safety)' },
+  symptom_chat_voice: { fallbackEnabled: false, description: 'On-device voice input in the symptom check' },
+  patient_signup: { fallbackEnabled: false, description: 'Patient self sign-up' },
 } as const;
 
 export type FeatureName = keyof typeof FEATURES;

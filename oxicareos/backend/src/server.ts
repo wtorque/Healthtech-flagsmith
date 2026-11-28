@@ -35,6 +35,10 @@ import notificationRoutes from './routes/notification.routes';
 import dashboardRoutes from './routes/dashboard.routes';
 import chatRoutes from './routes/chat.routes';
 import staffRoutes from './routes/staff.routes';
+import portalRoutes from './routes/portal.routes';
+import clinicalRoutes from './routes/clinical.routes';
+import experimentRoutes, { featureRouter } from './routes/experiment.routes';
+import { closeFlagProvider } from './lib/flagsmith/client';
 
 const app = express();
 const httpServer = createServer(app);
@@ -64,13 +68,13 @@ app.use(cors({
   origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Client-Platform'],
 }));
 
 // Rate limiting
 const limiter = rateLimit({
   windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-  max: Number(process.env.RATE_LIMIT_MAX) || 100,
+  max: Number(process.env.RATE_LIMIT_MAX) || 600,
   message: { success: false, message: 'Too many requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -96,7 +100,7 @@ app.use(sessionMiddleware);
 // Logging
 if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
-} else {
+} else if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('combined'));
 }
 
@@ -137,7 +141,7 @@ app.get('/health', async (_req, res) => {
 });
 
 // Apply rate limiting to all API routes
-app.use(`${API_PREFIX}/`, rateLimitMiddleware(100, 900)); // 100 requests per 15 min
+app.use(`${API_PREFIX}/`, rateLimitMiddleware(Number(process.env.RATE_LIMIT_MAX) || 600, 900)); // per user/IP per 15 min
 
 app.use(`${API_PREFIX}/auth`, authLimiter, authRoutes);
 app.use(`${API_PREFIX}/patients`, patientRoutes);
@@ -151,6 +155,10 @@ app.use(`${API_PREFIX}/notifications`, notificationRoutes);
 app.use(`${API_PREFIX}/dashboard`, dashboardRoutes);
 app.use(`${API_PREFIX}/chat`, chatRoutes);
 app.use(`${API_PREFIX}/staff`, staffRoutes);
+app.use(`${API_PREFIX}/me`, portalRoutes); // patient portal (PATIENT role, self-scoped)
+app.use(`${API_PREFIX}/clinical`, clinicalRoutes); // doctor workspace
+app.use(`${API_PREFIX}/features`, featureRouter); // Flagsmith-evaluated flags for the current user
+app.use(`${API_PREFIX}/experiments`, experimentRoutes);
 
 // 404 handler
 app.use((_req, res) => {
@@ -166,7 +174,15 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-httpServer.listen(PORT, () => {
+// Flush buffered Flagsmith events before exiting.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, async () => {
+    await closeFlagProvider().catch(() => {});
+    process.exit(0);
+  });
+}
+
+if (process.env.NODE_ENV !== 'test') httpServer.listen(PORT, () => {
   console.log(`
   ╔══════════════════════════════════════════════╗
   ║        Hospital OS V2 — Backend API          ║

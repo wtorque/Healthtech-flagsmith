@@ -61,4 +61,6 @@ export type ChatResponse =
     watch_for: string[];
     ask_doctor: string[];
     medicine: GeneralMedicine | null;
+    /** Only with fallback: a log-safe failure code (no text from the person or the model), for diagnosis. */
+    reason?: string;
   };

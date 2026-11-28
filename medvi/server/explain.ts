@@ -145,6 +145,9 @@ export async function withModelFallback<T>(
   signal: AbortSignal,
   retryDelayMs = 750,
 ): Promise<T> {
+  // The last failure, as a log-safe code (no report or chat text), attached to the final error for diagnosis.
+  let lastDetail = '';
+  const unavailable = () => Object.assign(new Error('EXPLANATION_UNAVAILABLE'), { detail: lastDetail });
   for (const model of models) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       signal.throwIfAborted();
@@ -152,9 +155,10 @@ export async function withModelFallback<T>(
         return await call(model);
       } catch (error) {
         signal.throwIfAborted();
-        console.warn(`AI explanation failed (model ${model}, attempt ${attempt}): ${describeError(error)}`);
+        lastDetail = describeError(error).slice(0, 200);
+        console.warn(`AI explanation failed (model ${model}, attempt ${attempt}): ${lastDetail}`);
         const status = statusOf(error);
-        if (status !== undefined && [400, 401, 403].includes(status)) throw new Error('EXPLANATION_UNAVAILABLE');
+        if (status !== undefined && [400, 401, 403].includes(status)) throw unavailable();
         if (status === 404 || status === 429 || (status !== undefined && status >= 500)) break;
         // A call that ran out of its own time limit: go to the next model instead of waiting again.
         if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) break;
@@ -162,7 +166,7 @@ export async function withModelFallback<T>(
       }
     }
   }
-  throw new Error('EXPLANATION_UNAVAILABLE');
+  throw unavailable();
 }
 
 async function generate(input: ExplainBody, signal: AbortSignal): Promise<ExplainResponse> {

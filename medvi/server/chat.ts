@@ -118,7 +118,7 @@ async function generate(input: ChatBody, signal: AbortSignal): Promise<ChatRespo
       config: {
         systemInstruction: chatSystemPrompt(input.language),
         responseMimeType: 'application/json', responseJsonSchema: jsonSchema,
-        temperature: 0.2, maxOutputTokens: 2048, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(PER_CALL_MS)]),
+        temperature: 0.2, maxOutputTokens: 8192, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(PER_CALL_MS)]),
       },
     });
     return finalizeChat(input, JSON.parse(result.text || ''));
@@ -146,7 +146,10 @@ export async function chat(input: ChatBody): Promise<ChatResponse> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     // After the question limit, a failed AI call still ends with code-only guidance, never a dead end.
-    if (reason === 'EXPLANATION_UNAVAILABLE' && questionsAsked(safe) > 0) return fallbackGuidance(safe);
+    if (reason === 'EXPLANATION_UNAVAILABLE' && questionsAsked(safe) > 0) {
+      const detail = (error as { detail?: unknown }).detail;
+      return { ...fallbackGuidance(safe), reason: typeof detail === 'string' ? detail : undefined } as ChatResponse;
+    }
     throw error;
   } finally { clearTimeout(timer); inFlight--; }
 }

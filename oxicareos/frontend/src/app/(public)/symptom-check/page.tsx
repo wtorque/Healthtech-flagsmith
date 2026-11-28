@@ -11,7 +11,7 @@ import { getSessionUser } from "@/lib/session";
 import { detectRedFlag, HELPLINE, type Condition, type ProfileAge, type RedFlag } from "@/lib/symptom/safety";
 import { protectText } from "@/lib/symptom/privacy";
 import { LANG_LABEL, STRINGS, type Lang } from "@/lib/symptom/strings";
-import { buildReason, saveHandoff, type DoctorType, type Urgency } from "@/lib/symptom/handoff";
+import { buildReason, clearHandoff, saveHandoff, type DoctorType, type Urgency } from "@/lib/symptom/handoff";
 import { useWhisper } from "@/lib/voice/use-whisper";
 
 // Public symptom check (docs/symptom-chat.md). Nothing is stored. Red flags are checked here
@@ -186,12 +186,19 @@ export default function SymptomCheckPage() {
   };
 
   const notMe = () => {
-    // Drop the messages that matched so the next request is not stopped by them again.
-    setMessages((m) => m.filter((x) => x.role === "bot" || !detectRedFlag(x.text)));
+    // Drop the messages that matched so the next request is not stopped by them again. The server
+    // checks all user text joined, so a phrase can match across two messages: then drop the latest one.
+    setMessages((m) => {
+      const kept = m.filter((x) => x.role === "bot" || !detectRedFlag(x.text));
+      if (kept.length < m.length) return kept;
+      const lastUser = m.map((x) => x.role).lastIndexOf("user");
+      return lastUser >= 0 ? m.slice(0, lastUser) : m;
+    });
     setRedFlag(null);
   };
 
   const startOver = () => {
+    clearHandoff(); // a shared device must not pass this summary to the next person
     setMessages([]);
     setResult(null);
     setRedFlag(null);

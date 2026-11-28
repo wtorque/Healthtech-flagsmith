@@ -20,7 +20,7 @@ export interface ConsultHandoff {
 }
 
 const KEY = "oxicare.symptomHandoff";
-const MAX_AGE_MS = 2 * 60 * 60 * 1000; // stale summaries are dropped
+const MAX_AGE_MS = 15 * 60 * 1000; // stale summaries are dropped (shared devices)
 const REASON_MAX = 1000; // the consultation form's limit
 
 const URGENCY_LABEL: Record<Urgency, string> = {
@@ -62,6 +62,14 @@ export function takeHandoff(): ConsultHandoff | null {
     return { ...h, reason: h.reason.slice(0, REASON_MAX) };
   } catch {
     return null;
+  }
+}
+
+export function clearHandoff(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
   }
 }
 

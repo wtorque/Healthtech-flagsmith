@@ -121,7 +121,7 @@ export function describeError(error: unknown): string {
     return `model output did not match the schema at: ${error.issues.map(i => i.path.join('.') || '(root)').join(', ')}`;
   }
   if (error instanceof SyntaxError) return 'model output was not valid JSON';
-  if (error instanceof Error && /^BAD_[A-Z]+$/.test(error.message)) return `model output failed check ${error.message}`;
+  if (error instanceof Error && /^BAD_[A-Z_]+$/.test(error.message)) return `model output failed check ${error.message}`;
   const status = (error as { status?: unknown })?.status;
   if (typeof status === 'number') {
     // Provider errors (bad key, unknown model, quota) describe the request, not its content.

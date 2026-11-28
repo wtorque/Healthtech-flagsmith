@@ -68,21 +68,21 @@ describe('finalizeChat', () => {
     }
   });
   it('an answer with no usable wording at all is rejected', () => {
-    expect(() => finalizeChat(body('fever'), guidance({ message: 'Take paracetamol', possible_causes: ['Try an antibiotic'] }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), guidance({ message: 'Take paracetamol', possible_causes: ['Try an antibiotic'] }))).toThrow(/^BAD_/);
   });
   it('an unsafe question or unsafe options are rejected', () => {
-    expect(() => finalizeChat(body('fever'), question({ message: 'Did you take paracetamol 500 mg?' }))).toThrow('BAD_FLOW');
-    expect(() => finalizeChat(body('fever'), question({ options: ['Crocin', 'x'] }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), question({ message: 'Did you take paracetamol 500 mg?' }))).toThrow(/^BAD_/);
+    expect(() => finalizeChat(body('fever'), question({ options: ['Crocin', 'x'] }))).toThrow(/^BAD_/);
   });
   it('allows a question while questions remain, and not after the limit', () => {
     expect(finalizeChat(body('fever'), question()).kind).toBe('question');
-    expect(() => finalizeChat(body('fever', adult, asked(4)), question())).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever', adult, asked(4)), question())).toThrow(/^BAD_/);
   });
   it('rejects questions with too few options and malformed output', () => {
-    expect(() => finalizeChat(body('fever'), question({ options: ['only one'] }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), question({ options: ['only one'] }))).toThrow(/^BAD_/);
     expect(() => finalizeChat(body('fever'), { nonsense: true })).toThrow();
     expect(() => finalizeChat(body('fever'), guidance({ urgency: 'whenever' }))).toThrow();
-    expect(() => finalizeChat(body('fever'), guidance({ possible_causes: [], message: '' }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), guidance({ possible_causes: [], message: '' }))).toThrow(/^BAD_/);
   });
 });
 

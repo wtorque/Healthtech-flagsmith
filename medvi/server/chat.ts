@@ -72,7 +72,9 @@ export function finalizeChat(input: ChatBody, raw: unknown, mode: 'ai' | 'demo' 
 
   if (out.type === 'question') {
     const options = clean(out.options, 5);
-    if (left <= 0 || options.length < 2 || !message || unsafeText(message)) throw new Error('BAD_FLOW');
+    if (left <= 0) throw new Error('BAD_QUESTION_LIMIT');
+    if (!message || unsafeText(message)) throw new Error('BAD_QUESTION_TEXT');
+    if (options.length < 2) throw new Error('BAD_QUESTION_OPTIONS');
     return { kind: 'question', message, options, mode };
   }
   const p = input.profile;
@@ -85,7 +87,7 @@ export function finalizeChat(input: ChatBody, raw: unknown, mode: 'ai' | 'demo' 
   const possible_causes = clean(out.possible_causes, 3);
   // Without any usable wording at all, the fixed code-only advice is the honest answer.
   const safeMessage = unsafeText(message) ? '' : message;
-  if (possible_causes.length === 0 && !safeMessage) throw new Error('BAD_FLOW');
+  if (possible_causes.length === 0 && !safeMessage) throw new Error('BAD_EMPTY_GUIDANCE');
   return {
     kind: 'guidance', mode, fallback: false, category: out.category, urgency, doctor,
     message: safeMessage, possible_causes,

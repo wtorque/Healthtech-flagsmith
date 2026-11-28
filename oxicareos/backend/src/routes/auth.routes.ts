@@ -13,7 +13,7 @@ const router = Router();
 
 // Validation schemas
 const loginSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: z.string().trim().toLowerCase().email('Invalid email format'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
@@ -168,7 +168,11 @@ const signupSchema = z.object({
   phone: z
     .string()
     .trim()
-    .transform((v) => v.replace(/[\s-]/g, '').replace(/^\+?91/, ''))
+    .transform((v) => {
+      const digits = v.replace(/[\s-]/g, '');
+      // Strip the country code only when it is really there (+91XXXXXXXXXX or 91XXXXXXXXXX).
+      return digits.replace(/^\+91(?=\d{10}$)/, '').replace(/^91(?=\d{10}$)/, '');
+    })
     .refine((v) => /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit Indian mobile number'),
   dateOfBirth: z
     .string()

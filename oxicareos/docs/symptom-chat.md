@@ -21,7 +21,7 @@ Visitor → /symptom-check (no account) → types or speaks symptoms
 
 | Topic | Decision | Why |
 |---|---|---|
-| Voice | **Whisper in the browser** (transformers.js 4.3.2, `onnx-community/whisper-base`, q8) | Audio never leaves the device. The browser Web Speech API sends audio to Google, so we do not use it. |
+| Voice | **Whisper in the browser** (transformers.js 4.3.2, q8): `whisper-base` for English, `whisper-small` for Hindi. Telugu is not offered yet. | Audio never leaves the device. The browser Web Speech API sends audio to Google, so we do not use it. |
 | Access | **Public chat**, sign-in only to book | A first-time visitor can try it. Nothing from the chat is stored. |
 | Sign-up | **Patient self sign-up** | A new visitor can finish the online flow. Creates the PATIENT role only. |
 | AI | Local Ollama (same as the AI assistant) | Free; no health text leaves the server. |
@@ -55,6 +55,26 @@ Code decides; the model only asks questions and words the answer.
   - The transcript goes into the text box so the user can **review and edit** it before sending.
   - Model weights download once from huggingface.co (only weights, no user data). The JS and WASM runtime are self-hosted under `/vendor/transformers/`.
 - **Booking hand-off.** The chat summary goes through `sessionStorage` (this tab only), never in the URL. The patient sees and can edit it in the consultation form before sending.
+
+## 4a. Voice: measured results (2026-11-29)
+
+Test audio came from macOS text-to-speech, so real voices may differ.
+
+**Node (same model and options as the worker):**
+
+| Model | Download | English | Hindi | Telugu |
+|---|---|---|---|---|
+| whisper-base | 77 MB | ✅ exact, 0.4 s | ❌ Urdu script, wrong words | not tested |
+| whisper-small | 249 MB | ✅ exact, 0.9 s | ✅ Devanagari, near-exact, 1.1 s | ❌ wrong script |
+
+**Headless Chrome, real worker, first run including download:**
+- English: 6.3 s. Hindi: 17.6 s.
+- Hosts contacted: only `localhost` (app, runtime, WASM) plus `huggingface.co` and its CDN (weight GETs). No audio is uploaded.
+
+**Decision:**
+- English uses base and Hindi uses small.
+- Telugu speakers are asked to type.
+- The transcript always goes into the text box for review before sending.
 
 ## 5. API
 

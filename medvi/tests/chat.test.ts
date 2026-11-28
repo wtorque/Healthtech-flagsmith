@@ -150,6 +150,18 @@ describe('chat() flow', () => {
     expect(f.kind === 'guidance' && f.urgency).toBe('doctor_now');
     expect(f.kind === 'guidance' && f.medicine).toBeNull();
   });
+  it('fallback for a plain adult fever still gives the code-gated medicine note and nothing from the AI', () => {
+    const f = fallbackGuidance(body('I have fever'));
+    expect(f.kind === 'guidance' && f.medicine).toBe('paracetamol');
+    expect(f.kind === 'guidance' && f.urgency).toBe('doctor_soon');
+    expect(f.kind === 'guidance' && f.message).toBe('');
+  });
+  it('fallback never gives a medicine note when the profile or words do not allow it', () => {
+    for (const b of [body('I have fever', { ...adult, ageGroup: 'child' }), body('fever and stomach pain'), body('I have fever', { ...adult, conditions: ['ulcer'] })]) {
+      const f = fallbackGuidance(b);
+      expect(f.kind === 'guidance' && f.medicine).toBeNull();
+    }
+  });
 });
 
 describe('direct chat with unknown age', () => {

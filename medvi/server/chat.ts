@@ -3,15 +3,15 @@
 // The model never sees unmasked text, never names medicines, and cannot lower urgency.
 import { z } from 'zod';
 import { ChatModelOutput, MAX_QUESTIONS, type ChatBody, type ChatResponse } from '../shared/chat';
-import { detectRedFlag, maxUrgency, medicineForConversation, urgencyFloor } from '../shared/safety';
+import { codeOnlyAdvice, detectRedFlag, maxUrgency, medicineForConversation, urgencyFloor } from '../shared/safety';
 import { protectText } from '../src/lib/privacy';
 import { getClient, MODELS, providerName, withModelFallback } from './explain';
 import { chatDemo } from './chat-demo';
 
 const LANGUAGE_NAMES = { en: 'English', hi: 'Hindi', te: 'Telugu' } as const;
-const TIMEOUT_MS = 55_000;
+const TIMEOUT_MS = 75_000;
 // One slow model must not use up all the time: after this the next model is tried.
-const PER_CALL_MS = 18_000;
+const PER_CALL_MS = 30_000;
 let inFlight = 0;
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_AI) || 5;
 
@@ -96,11 +96,11 @@ export function finalizeChat(input: ChatBody, raw: unknown, mode: 'ai' | 'demo' 
 /** What we return when the AI cannot be used: no AI wording at all, only code-decided parts. */
 export function fallbackGuidance(input: ChatBody): ChatResponse {
   const p = input.profile;
-  const urgency = maxUrgency('doctor_soon', urgencyFloor(p, 'other', null));
+  const { category, urgency, medicine } = codeOnlyAdvice(p, userText(input));
   return {
-    kind: 'guidance', mode: 'ai', fallback: true, category: 'other', urgency,
+    kind: 'guidance', mode: 'ai', fallback: true, category, urgency,
     doctor: p.ageGroup === 'infant' || p.ageGroup === 'child' ? 'pediatrician' : 'general',
-    message: '', possible_causes: [], watch_for: [], ask_doctor: [], medicine: null,
+    message: '', possible_causes: [], watch_for: [], ask_doctor: [], medicine,
   };
 }
 

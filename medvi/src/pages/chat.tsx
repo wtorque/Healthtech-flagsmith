@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, FileText, Info, MapPin, Phone, RotateCcw, ShieldCheck, Send } from 'lucide-react';
 import { useFlags, useFlagsmith } from '@flagsmith/flagsmith/react';
 import type { ChatMessage, ChatResponse, DoctorType } from '../../shared/chat';
-import { AGE_GROUPS, CONDITIONS, HELPLINE, urgencyFloor, maxUrgency, detectRedFlag, type AgeGroup, type Condition, type Profile, type RedFlag, type Urgency } from '../../shared/safety';
+import { AGE_GROUPS, CONDITIONS, HELPLINE, codeOnlyAdvice, detectRedFlag, type AgeGroup, type Condition, type Profile, type RedFlag, type Urgency } from '../../shared/safety';
 import { dictionaries, type Lang, type ErrorKey } from '@/lib/i18n';
 import { protectText } from '@/lib/privacy';
 import { ApiError, sendChat } from '@/lib/api';
@@ -118,7 +118,7 @@ export default function ChatPage() {
 
   // Sends the conversation. `previous` is restored if something goes wrong, so the person can try again.
   const run = async (next: ChatMessage[], previous: ChatMessage[]) => {
-    if (aiPaused) { setGuidance(codeOnlyGuidance(profile)); return; }
+    if (aiPaused) { setGuidance(codeOnlyGuidance(profile, next)); return; }
     abortRef.current?.abort();
     const ctrl = new AbortController(); abortRef.current = ctrl;
     const id = ++reqId.current;
@@ -314,12 +314,12 @@ export default function ChatPage() {
 }
 
 // Fixed advice with no AI wording: used when the AI is paused. Only code decides it.
-function codeOnlyGuidance(p: Profile): Guidance {
+function codeOnlyGuidance(p: Profile, messages: ChatMessage[]): Guidance {
+  const { category, urgency, medicine } = codeOnlyAdvice(p, messages.filter((m) => m.role === 'user').map((m) => m.text).join('\n'));
   return {
-    kind: 'guidance', mode: 'ai', fallback: true, category: 'other',
-    urgency: maxUrgency('doctor_soon', urgencyFloor(p, 'other', null)),
+    kind: 'guidance', mode: 'ai', fallback: true, category, urgency,
     doctor: p.ageGroup === 'infant' || p.ageGroup === 'child' ? 'pediatrician' : 'general',
-    message: '', possible_causes: [], watch_for: [], ask_doctor: [], medicine: null,
+    message: '', possible_causes: [], watch_for: [], ask_doctor: [], medicine,
   };
 }
 

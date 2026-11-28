@@ -238,6 +238,18 @@ export function medicineForConversation(profile: Profile, category: SymptomCateg
   return medicineToMention(profile, category, redFlag);
 }
 
+/**
+ * Advice decided by code alone, for when the AI is paused or cannot answer.
+ * Category comes from the person's own words, urgency from the floor rules, the medicine note from the same gate.
+ */
+export function codeOnlyAdvice(profile: Profile, userText: string): { category: SymptomCategory; urgency: Urgency; medicine: GeneralMedicine | null } {
+  const m = symptomMentions(userText);
+  const category = (['fever', 'headache', 'body_pain', 'loose_motion', 'vomiting', 'cough_cold'] as const).find((c) => m.has(c)) ?? 'other';
+  const urgency = maxUrgency('doctor_soon', urgencyFloor(profile, category, null));
+  const medicine = urgency === 'doctor_soon' ? medicineForConversation(profile, category, userText, null) : null;
+  return { category, urgency, medicine };
+}
+
 /** Cheap shape check for a profile that arrives over the network. */
 export function isProfile(x: unknown): x is Profile {
   if (!x || typeof x !== 'object') return false;

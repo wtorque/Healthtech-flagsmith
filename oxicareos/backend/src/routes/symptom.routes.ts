@@ -45,8 +45,18 @@ router.post('/', chatLimiter, async (req: Request, res: Response) => {
     return;
   }
   try {
+    // Cheap shape check first, so an oversized array is never walked by zod (see review #6).
+    const msgs = (req.body as { messages?: unknown } | undefined)?.messages;
+    if (!Array.isArray(msgs) || msgs.length > 14) {
+      res.status(400).json({ success: false, code: 'VALIDATION', message: 'Invalid request', errors: ['messages'] });
+      return;
+    }
     const body = ChatBody.parse(req.body);
-    const result = await symptomChat(body);
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort(); // client left: stop the model call
+    });
+    const result = await symptomChat(body, undefined, { key: req.ip, signal: controller.signal });
     res.json({ success: true, data: result });
   } catch (error) {
     if (error instanceof z.ZodError) {

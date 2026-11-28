@@ -17,6 +17,7 @@ export interface AuthRequest extends Request {
     id: string;
     email: string;
     role: UserRole;
+    isSynthetic?: boolean;
   };
 }
 
@@ -73,7 +74,7 @@ export const authenticate = async (
     // Verify user exists and is active
     const user = await prisma.user.findUnique({
       where: { id: userId, isActive: true },
-      select: { id: true, email: true, role: true, isActive: true },
+      select: { id: true, email: true, role: true, isActive: true, isSynthetic: true },
     });
 
     if (!user) {
@@ -81,7 +82,7 @@ export const authenticate = async (
       return;
     }
 
-    req.user = { id: user.id, email: user.email, role: user.role as UserRole };
+    req.user = { id: user.id, email: user.email, role: user.role as UserRole, isSynthetic: user.isSynthetic };
     next();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) {
@@ -159,3 +160,11 @@ export const optionalAuth = async (
 
   next();
 };
+
+/** Every role that works for the hospital. PATIENT is deliberately excluded. */
+export const STAFF_ROLES: UserRole[] = ['ADMIN', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECH'];
+
+/**
+ * Deny-by-default guard for staff-only routers. Patient accounts use the scoped /me routes instead.
+ */
+export const requireStaff = authorize(...STAFF_ROLES);

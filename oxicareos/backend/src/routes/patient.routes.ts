@@ -1,10 +1,14 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
+import { audit } from '../lib/audit';
 import { prisma } from '../lib/prisma';
-import { authenticate, authorize, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 const createPatientSchema = z.object({
   firstName: z.string().min(2),
@@ -155,9 +159,13 @@ router.post('/', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR', 'NURSE'), async (r
 // PATCH /api/v1/patients/:id
 router.patch('/:id', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR', 'NURSE'), async (req: AuthRequest, res: Response) => {
   try {
-    const data = { ...req.body };
-    if (data.allergies) data.allergies = JSON.stringify(data.allergies);
-    if (data.chronicConditions) data.chronicConditions = JSON.stringify(data.chronicConditions);
+    // Validated, field-by-field update: no mass assignment of userId, patientId, isActive, etc.
+    const body = createPatientSchema.partial().parse(req.body);
+    const data = {
+      ...body,
+      allergies: body.allergies ? JSON.stringify(body.allergies) : undefined,
+      chronicConditions: body.chronicConditions ? JSON.stringify(body.chronicConditions) : undefined,
+    };
 
     const patient = await prisma.patient.update({
       where: { id: req.params.id as string },
@@ -172,7 +180,56 @@ router.patch('/:id', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR', 'NURSE'), asyn
 
     res.json({ success: true, message: 'Patient updated successfully', data: parsedPatient });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to update patient' });
+  }
+});
+
+const portalAccountSchema = z.object({
+  email: z.string().email(),
+  temporaryPassword: z.string().min(10, 'Temporary password must be at least 10 characters'),
+});
+
+// POST /api/v1/patients/:id/portal-account — give a registered patient access to the patient portal
+router.post('/:id/portal-account', authorize('ADMIN', 'RECEPTIONIST'), async (req: AuthRequest, res: Response) => {
+  try {
+    const body = portalAccountSchema.parse(req.body);
+    const patient = await prisma.patient.findUnique({ where: { id: String(req.params.id) } });
+    if (!patient || !patient.isActive) {
+      res.status(404).json({ success: false, message: 'Patient not found' });
+      return;
+    }
+    if (patient.userId) {
+      res.status(409).json({ success: false, message: 'This patient already has portal access' });
+      return;
+    }
+    if (await prisma.user.findUnique({ where: { email: body.email } })) {
+      res.status(409).json({ success: false, message: 'Email already registered' });
+      return;
+    }
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: body.email,
+          password: await bcrypt.hash(body.temporaryPassword, 12),
+          role: 'PATIENT',
+          profile: { create: { firstName: patient.firstName, lastName: patient.lastName, phone: patient.phone } },
+        },
+      });
+      await tx.patient.update({ where: { id: patient.id }, data: { userId: created.id } });
+      return created;
+    });
+    await audit(req, 'CREATE_PORTAL_ACCOUNT', 'Patient', patient.id);
+    res.status(201).json({ success: true, message: 'Portal access created', data: { userId: user.id, email: user.email } });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
+    res.status(500).json({ success: false, message: 'Failed to create portal access' });
   }
 });
 

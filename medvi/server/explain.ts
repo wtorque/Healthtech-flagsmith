@@ -10,7 +10,8 @@ import { demoOutput } from './demo';
 
 export const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 // Tried in order when the main model is overloaded or unavailable.
-const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.5-flash,gemini-2.5-flash')
+// Each model has its own free-tier quota, so a quota error on one moves on to the next. (gemini-2.5-flash was removed by Google.)
+const FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS ?? 'gemini-3.8-flash,gemini-3.5-flash,gemini-3.1-flash-lite')
   .split(',').map(s => s.trim()).filter(Boolean);
 export const MODELS = [...new Set([MODEL, ...FALLBACK_MODELS])];
 const TIMEOUT_MS = 60_000;

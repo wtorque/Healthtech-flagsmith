@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, authorize, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 
@@ -97,7 +97,9 @@ router.post('/login', async (req: Request, res: Response) => {
 });
 
 // POST /api/v1/auth/register
-router.post('/register', async (req: Request, res: Response) => {
+// Admin-only: creating staff accounts (and choosing their role) is a privileged action.
+// Patient portal accounts are created from the patient record: POST /patients/:id/portal-account.
+router.post('/register', authenticate, authorize('ADMIN'), async (req: Request, res: Response) => {
   try {
     const body = registerSchema.parse(req.body);
 
@@ -151,7 +153,11 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      include: { profile: true, doctor: { include: { department: true } } },
+      include: {
+        profile: true,
+        doctor: { include: { department: true } },
+        patient: { select: { id: true, patientId: true, firstName: true, lastName: true } },
+      },
     });
 
     if (!user) {
@@ -167,6 +173,7 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
         role: user.role,
         profile: user.profile,
         doctor: user.doctor,
+        patient: user.patient,
       },
     });
   } catch (error) {

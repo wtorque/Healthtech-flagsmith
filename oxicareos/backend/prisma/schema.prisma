@@ -7,7 +7,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = env("DATABASE_URL")
 }
 
 // =============================================
@@ -23,6 +23,8 @@ model User {
   isEmailVerified Boolean  @default(false)
   lastLoginAt     DateTime?
   refreshToken    String?
+  // Demo/seeded accounts. Their experiment traffic is reported separately and never as real-user results.
+  isSynthetic     Boolean  @default(false)
   
   // Relations
   profile         UserProfile?
@@ -185,6 +187,10 @@ model Patient {
   prescriptions     Prescription[]
   labTests          LabTest[]
   vitals            Vital[]
+  documents         MedicalDocument[]
+  consents          PatientConsent[]
+  medicineOrders    MedicineOrder[]
+  aiConversations   AiConversation[]
   
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
@@ -232,6 +238,10 @@ model Appointment {
   followUpDate    DateTime?
   roomId          String?
   cancelReason    String?
+  // Patient-initiated consultation requests start as status REQUESTED
+  requestedByPatient Boolean @default(false)
+  consultationNotes  String?
+  followUpNotes      String?
   
   // Relations
   patient         Patient      @relation(fields: [patientId], references: [id])
@@ -389,6 +399,7 @@ model Prescription {
   notes           String?
   validUntil      DateTime?
   
+  medicineOrders  MedicineOrder[]
   patient         Patient            @relation(fields: [patientId], references: [id])
   doctor          Doctor             @relation(fields: [doctorId], references: [id])
   appointment     Appointment?       @relation(fields: [appointmentId], references: [id])
@@ -437,6 +448,11 @@ model LabTest {
   completedAt     DateTime?
   reportUrl       String?
   price           Float
+  category        String?
+  collectionScheduledAt DateTime?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?
   
   patient         Patient       @relation(fields: [patientId], references: [id])
   appointment     Appointment?  @relation(fields: [appointmentId], references: [id])
@@ -536,4 +552,166 @@ model ChatMessage {
   updatedAt      DateTime     @updatedAt
   
   @@map("chat_messages")
+}
+
+// =============================================
+// PATIENT RECORDS, CONSENT, DIAGNOSTICS, PHARMACY ORDERS
+// =============================================
+
+// A report file uploaded by a patient or staff member. Stored on disk outside the web root
+// and only served through an authenticated, scoped endpoint.
+model MedicalDocument {
+  id            String    @id @default(uuid())
+  patientId     String
+  uploadedById  String
+  source        String    // PATIENT_UPLOAD | STAFF_UPLOAD
+  category      String    // LAB | IMAGING | PRESCRIPTION | DISCHARGE | OTHER
+  title         String
+  storageKey    String    @unique
+  originalName  String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  reportDate    DateTime?
+  reviewedById  String?
+  reviewedAt    DateTime?
+  reviewNote    String?
+  isDeleted     Boolean   @default(false)
+
+  patient       Patient   @relation(fields: [patientId], references: [id])
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([patientId])
+  @@map("medical_documents")
+}
+
+// Patient-controlled consent. One row per scope; revoking sets granted=false and revokedAt.
+model PatientConsent {
+  id         String    @id @default(uuid())
+  patientId  String
+  scope      String    // AI_ASSISTANT | AI_REPORT_CONTEXT | SHARE_RECORDS_WITH_CARE_TEAM
+  granted    Boolean   @default(false)
+  grantedAt  DateTime?
+  revokedAt  DateTime?
+
+  patient    Patient   @relation(fields: [patientId], references: [id])
+
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([patientId, scope])
+  @@map("patient_consents")
+}
+
+// Catalogue of orderable diagnostic tests.
+model DiagnosticTest {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  name            String
+  category        String   // BLOOD | IMAGING | CARDIAC | URINE | OTHER
+  sampleType      String?
+  price           Float
+  turnaroundHours Int      @default(24)
+  preparation     String?
+  isActive        Boolean  @default(true)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("diagnostic_tests")
+}
+
+// A patient's request to have a prescription filled. Demonstration workflow:
+// actual dispensing depends on a licensed pharmacy partner.
+model MedicineOrder {
+  id             String       @id @default(uuid())
+  orderId        String       @unique
+  patientId      String
+  prescriptionId String
+  status         String       @default("REQUESTED") // REQUESTED | VERIFIED | READY | DISPENSED | REJECTED | CANCELLED
+  fulfilment     String       @default("PICKUP")    // PICKUP
+  patientNote    String?
+  pharmacistNote String?
+  handledById    String?
+
+  patient        Patient      @relation(fields: [patientId], references: [id])
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id])
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([patientId])
+  @@map("medicine_orders")
+}
+
+// =============================================
+// AI ASSISTANT (external service, see docs/ai-assistant-contract.md)
+// =============================================
+
+model AiConversation {
+  id         String      @id @default(uuid())
+  patientId  String
+  title      String?
+
+  patient    Patient     @relation(fields: [patientId], references: [id])
+  messages   AiMessage[]
+
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([patientId])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id              String         @id @default(uuid())
+  conversationId  String
+  role            String         // USER | ASSISTANT | SYSTEM
+  content         String
+  emergencyFlag   Boolean        @default(false)
+  status          String         @default("OK") // OK | NOT_CONFIGURED | FAILED
+
+  conversation    AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime       @default(now())
+
+  @@map("ai_messages")
+}
+
+// =============================================
+// EXPERIMENTATION (Flagsmith)
+// Contains NO health data: subjects are HMAC pseudonyms of user IDs.
+// =============================================
+
+model ExperimentAssignment {
+  id                String   @id @default(uuid())
+  experimentKey     String
+  experimentVersion Int
+  subjectId         String   // HMAC pseudonym, also the Flagsmith identity identifier
+  variant           String
+  source            String   // FLAGSMITH | FALLBACK
+  inExperiment      Boolean  @default(true)
+  isSynthetic       Boolean  @default(false)
+  assignedAt        DateTime @default(now())
+
+  @@unique([experimentKey, experimentVersion, subjectId])
+  @@map("experiment_assignments")
+}
+
+model ExperimentEvent {
+  id                String   @id @default(uuid())
+  experimentKey     String
+  experimentVersion Int
+  subjectId         String
+  variant           String
+  eventName         String
+  dedupeKey         String   @unique
+  durationMs        Int?
+  properties        String?  // JSON, allowlisted keys only
+  isSynthetic       Boolean  @default(false)
+  occurredAt        DateTime @default(now())
+
+  @@index([experimentKey, experimentVersion, eventName])
+  @@map("experiment_events")
 }

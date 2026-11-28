@@ -5,11 +5,17 @@
 import { ollamaChat, ollamaEnabled, ollamaModel } from '../ai/ollama-transport';
 import { CHAT_MODEL_JSON_SCHEMA, ChatModelOutput, MAX_QUESTIONS, type ChatBody, type ChatResponse } from './contract';
 import { protectText } from './privacy';
-import { codeOnlyAdvice, detectRedFlag, maxUrgency, medicineForConversation, urgencyFloor } from './safety';
+import { codeOnlyAdvice, detectRedFlag, maxUrgency, medicineForConversation, symptomMentions, urgencyFloor, type Urgency } from './safety';
 
 const LANGUAGE_NAMES = { en: 'English', hi: 'Hindi', te: 'Telugu' } as const;
 const MAX_CONCURRENT = Number(process.env.SYMPTOM_CHAT_MAX_CONCURRENT) || 3;
+/** Per call. Short on purpose: a public visitor must not hold a model slot for long. */
+const SYMPTOM_TIMEOUT_MS = Number(process.env.SYMPTOM_CHAT_TIMEOUT_MS) || 25_000;
+const MAX_QUESTION_CHARS = 300;
+const MAX_OPTION_CHARS = 60;
+const MAX_LINE_CHARS = 300;
 let inFlight = 0;
+const inFlightByKey = new Set<string>();
 
 export class SymptomChatError extends Error {
   constructor(public code: 'BUSY' | 'AI_UNAVAILABLE') {
@@ -59,25 +65,33 @@ export const questionsAsked = (b: ChatBody): number => b.messages.filter((m) => 
 export function finalizeChat(input: ChatBody, raw: unknown): ChatResponse {
   const out = ChatModelOutput.parse(raw);
   const left = MAX_QUESTIONS - questionsAsked(input);
-  const clean = (a: string[], n: number) => a.map((x) => x.trim()).filter((x) => x && !unsafeText(x)).slice(0, n);
+  const clean = (a: string[], n: number, max = MAX_LINE_CHARS) =>
+    a.map((x) => x.trim()).filter((x) => x && x.length <= max && !unsafeText(x)).slice(0, n);
   const message = out.message.trim();
 
   if (out.type === 'question') {
-    const options = clean(out.options, 5);
+    const options = clean(out.options, 5, MAX_OPTION_CHARS);
     if (left <= 0) throw new Error('BAD_QUESTION_LIMIT');
-    if (!message || unsafeText(message)) throw new Error('BAD_QUESTION_TEXT');
+    // The question comes back to us as a bot message (max 600 chars), so keep it short.
+    if (!message || message.length > MAX_QUESTION_CHARS || unsafeText(message)) throw new Error('BAD_QUESTION_TEXT');
     if (options.length < 2) throw new Error('BAD_QUESTION_OPTIONS');
+    // A small model sometimes asks the same thing twice; that wastes the person's time.
+    const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, '').replace(/\s+/g, ' ').trim();
+    if (input.messages.some((m) => m.role === 'bot' && norm(m.text) === norm(message))) throw new Error('BAD_QUESTION_REPEAT');
     return { kind: 'question', message, options };
   }
   const p = input.profile;
-  const floor = urgencyFloor(p, out.category, null);
+  // The floor comes from the model's category AND the person's own words, so a wrong (or
+  // injected) category can never lower it.
+  const categories = new Set([out.category, ...symptomMentions(userText(input))]);
+  const floor = [...categories].reduce<Urgency>((acc, c) => maxUrgency(acc, urgencyFloor(p, c, null)), 'home_watch');
   const urgency = maxUrgency(out.urgency, floor);
   const doctor = p.ageGroup === 'infant' || p.ageGroup === 'child' ? 'pediatrician' : out.doctor;
   // A medicine note only for calm situations; the code, not the model, decides.
   const medicine =
     urgency === 'home_watch' || urgency === 'doctor_soon' ? medicineForConversation(p, out.category, userText(input), null) : null;
   const possible_causes = clean(out.possible_causes, 3);
-  const safeMessage = unsafeText(message) ? '' : message;
+  const safeMessage = unsafeText(message) || message.length > 600 ? '' : message;
   if (possible_causes.length === 0 && !safeMessage) throw new Error('BAD_EMPTY_GUIDANCE');
   return {
     kind: 'guidance', fallback: false, category: out.category, urgency, doctor,
@@ -114,9 +128,9 @@ export function knownFacts(input: ChatBody): string {
   return facts.join(' ');
 }
 
-export type ModelSend = (system: string, payload: string) => Promise<string>;
+export type ModelSend = (system: string, payload: string, signal?: AbortSignal) => Promise<string>;
 
-const ollamaSend: ModelSend = (system, payload) =>
+const ollamaSend: ModelSend = (system, payload, signal) =>
   ollamaChat({
     model: ollamaModel(),
     stream: false,
@@ -128,17 +142,17 @@ const ollamaSend: ModelSend = (system, payload) =>
       { role: 'system', content: system },
       { role: 'user', content: payload },
     ],
-  });
+  }, SYMPTOM_TIMEOUT_MS, signal);
 
 /**
  * Asks the model, at most twice. If its follow-up QUESTION is rejected by our checks, the retry
  * tells it to stop asking and give guidance now.
  */
-export async function runChatModel(input: ChatBody, send: ModelSend = ollamaSend): Promise<ChatResponse> {
+export async function runChatModel(input: ChatBody, send: ModelSend = ollamaSend, signal?: AbortSignal): Promise<ChatResponse> {
   const asked = questionsAsked(input);
   let forceGuidance = false;
   let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 2 && !signal?.aborted; attempt++) {
     const payload = JSON.stringify({
       language: input.language,
       profile: input.profile,
@@ -147,7 +161,7 @@ export async function runChatModel(input: ChatBody, send: ModelSend = ollamaSend
       conversation: input.messages,
     });
     try {
-      const text = await send(chatSystemPrompt(input.language), payload);
+      const text = await send(chatSystemPrompt(input.language), payload, signal);
       return finalizeChat(input, JSON.parse(text || ''));
     } catch (error) {
       lastError = error;
@@ -157,23 +171,29 @@ export async function runChatModel(input: ChatBody, send: ModelSend = ollamaSend
   throw lastError;
 }
 
-export async function symptomChat(input: ChatBody, send?: ModelSend): Promise<ChatResponse> {
+/**
+ * `key` identifies the caller (the route passes the client IP): one model call in flight per key,
+ * so one visitor cannot hold every slot. `signal` aborts the model call when the client goes away.
+ */
+export async function symptomChat(input: ChatBody, send?: ModelSend, opts: { key?: string; signal?: AbortSignal } = {}): Promise<ChatResponse> {
   const safe = prepareChat(input);
   // 1. Red flags are checked on everything the user wrote, before any AI.
   const flag = detectRedFlag(userText(safe));
   if (flag) return { kind: 'redflag', redFlag: flag };
   // 2. No model configured: code-only guidance is the honest answer.
   if (!send && !ollamaEnabled()) return fallbackGuidance(safe);
-  if (inFlight >= MAX_CONCURRENT) throw new SymptomChatError('BUSY');
+  if (inFlight >= MAX_CONCURRENT || (opts.key && inFlightByKey.has(opts.key))) throw new SymptomChatError('BUSY');
 
   inFlight++;
+  if (opts.key) inFlightByKey.add(opts.key);
   try {
-    return await runChatModel(safe, send);
+    return await runChatModel(safe, send, opts.signal);
   } catch {
     // After at least one question, a failed AI call still ends with code-only guidance.
     if (questionsAsked(safe) > 0) return fallbackGuidance(safe);
     throw new SymptomChatError('AI_UNAVAILABLE');
   } finally {
     inFlight--;
+    if (opts.key) inFlightByKey.delete(opts.key);
   }
 }

@@ -1,36 +1,33 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Manrope } from "next/font/google";
+import { Inter } from "next/font/google";
+import { ThemeProvider } from "@/ui/theme/ThemeProvider";
 import "./globals.css";
 
+// Inter is only a fallback: the Clarity font stack prefers each OS's own UI face.
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
 });
 
-const manrope = Manrope({
-  variable: "--font-manrope",
-  subsets: ["latin"],
-  display: "swap",
-});
-
 export const viewport: Viewport = {
-  themeColor: "#2563EB",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F2F2F7" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+  ],
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export const metadata: Metadata = {
   title: {
-    default: "Hospital OS — Enterprise Healthcare Platform",
-    template: "%s | Hospital OS",
+    default: "OxicareOS — Connected Healthcare",
+    template: "%s | OxicareOS",
   },
   description:
-    "Hospital OS is a premium enterprise-grade hospital operating system that powers clinical workflows, patient management, billing, pharmacy, and analytics for leading healthcare institutions.",
-  keywords: ["hospital management", "healthcare software", "HMS", "patient management", "clinical workflow"],
-  authors: [{ name: "Hospital OS" }],
-  creator: "Hospital OS",
-  robots: "noindex, nofollow", // private enterprise app
+    "OxicareOS connects patients, doctors, laboratories and pharmacies in one secure healthcare platform.",
+  robots: "noindex, nofollow", // private healthcare app
   icons: {
     icon: "/favicon.ico",
   },
@@ -42,14 +39,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${manrope.variable} h-full dark`}
-      suppressHydrationWarning
-      style={{ colorScheme: 'dark' }}
-    >
-      <body className="min-h-full antialiased bg-black">
-        {children}
+    <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
+      <body className="min-h-full bg-app text-fg antialiased">
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

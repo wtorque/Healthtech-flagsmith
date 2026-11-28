@@ -1,6 +1,8 @@
 "use client";
 import { cn } from "@/lib/utils";
 import React from "react";
+import { Button as ClarityButton } from "@/ui/Button";
+import { LargeTitle } from "@/ui/LargeTitle";
 
 // ── Badge ─────────────────────────────────────
 interface BadgeProps {
@@ -16,36 +18,17 @@ export function Badge({ children, variant = "gray", className }: BadgeProps) {
   );
 }
 
-// ── Button ────────────────────────────────────
+// ── Button (adapter → Clarity src/ui/Button) ──────────
+// Legacy variants map onto Clarity: primary→filled, secondary→tinted, ghost→plain, danger→destructive.
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg";
   loading?: boolean;
   children: React.ReactNode;
 }
-export function Button({
-  children, variant = "primary", size = "md",
-  loading, className, disabled, ...props
-}: ButtonProps) {
-  return (
-    <button
-      className={cn(
-        "btn",
-        `btn-${variant}`,
-        size === "sm" ? "btn-sm" : size === "lg" ? "btn-lg" : "",
-        className
-      )}
-      disabled={disabled || loading}
-      {...props}
-    >
-      {loading ? (
-        <>
-          <span className="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          Loading...
-        </>
-      ) : children}
-    </button>
-  );
+const LEGACY_VARIANT = { primary: "filled", secondary: "tinted", ghost: "plain", danger: "destructive" } as const;
+export function Button({ variant = "primary", size = "md", ...props }: ButtonProps) {
+  return <ClarityButton variant={LEGACY_VARIANT[variant]} size={size} {...props} />;
 }
 
 // ── Input ─────────────────────────────────────
@@ -176,20 +159,12 @@ export function StatCard({ label, value, change, trend, icon, color = "blue" }: 
   );
 }
 
-// ── Page Header ────────────────────────────────
+// ── Page Header (adapter → Clarity LargeTitle) ──────────
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
 }
 export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
-  return (
-    <div className="page-header">
-      <div>
-        <h1 className="page-title">{title}</h1>
-        {subtitle && <p className="page-subtitle">{subtitle}</p>}
-      </div>
-      {actions && <div style={{ display: "flex", gap: "10px" }}>{actions}</div>}
-    </div>
-  );
+  return <LargeTitle title={title} subtitle={subtitle} actions={actions} />;
 }

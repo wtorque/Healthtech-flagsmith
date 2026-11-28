@@ -13,6 +13,8 @@ import {
   ArrowRight,
   CheckCircle2,
 } from "lucide-react";
+import { API_BASE } from "@/lib/api";
+import { homeFor } from "@/lib/session";
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
@@ -27,7 +29,7 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const res = await fetch("http://localhost:5000/api/v1/auth/login", {
+      const res = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -44,7 +46,7 @@ export default function LoginPage() {
       // Store token and redirect
       localStorage.setItem("accessToken", data.data.accessToken);
       localStorage.setItem("user", JSON.stringify(data.data.user));
-      window.location.href = "/dashboard";
+      window.location.href = homeFor(data.data.user.role);
     } catch {
       setError("Unable to connect to server. Please try again.");
     } finally {

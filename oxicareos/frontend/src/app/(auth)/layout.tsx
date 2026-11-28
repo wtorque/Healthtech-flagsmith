@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Sign In",
-  description: "Sign in to Hospital OS",
+  description: "Sign in to OxicareOS",
 };
 
 export default function AuthLayout({
@@ -14,6 +14,8 @@ export default function AuthLayout({
     <div
       style={{
         minHeight: "100vh",
+        // The sign-in screen is light-only until its U4 redesign.
+        colorScheme: "light",
         background: "linear-gradient(135deg, #EFF6FF 0%, #F0FDFA 50%, #F8FAFC 100%)",
         display: "flex",
         alignItems: "center",

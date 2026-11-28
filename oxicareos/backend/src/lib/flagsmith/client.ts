@@ -106,6 +106,7 @@ class FlagsmithProvider implements FlagProvider {
   }
 
   private envCache?: { at: number; flags: EvaluatedFlags };
+  private lastGoodEnv?: EvaluatedFlags;
 
   async getEnvironmentFlags(): Promise<EvaluatedFlags> {
     if (!this.client) return fallbackFlags();
@@ -119,10 +120,15 @@ class FlagsmithProvider implements FlagProvider {
         out[name] = { enabled: flag.enabled, value: flag.value ?? null, source: flag.isDefault ? 'FALLBACK' : 'FLAGSMITH' };
       }
       this.envCache = { at: Date.now(), flags: out };
+      this.lastGoodEnv = out;
       return out;
     } catch (error) {
       console.error('[Flagsmith] environment evaluation failed:', (error as Error).message);
-      return fallbackFlags();
+      // Outage: keep the last flags we saw (or fallbacks), and cache that so every public request
+      // does not wait for the timeout again.
+      const flags = this.lastGoodEnv ?? fallbackFlags();
+      this.envCache = { at: Date.now(), flags };
+      return flags;
     }
   }
 

@@ -1,5 +1,18 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+/**
+ * tailwind-merge only knows Tailwind's default theme. Register the Clarity type scale and
+ * elevations, or `text-callout` would be treated as a colour and strip `text-fg`.
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      text: ["large-title", "title-1", "title-2", "headline", "body", "callout", "footnote", "caption"],
+      shadow: ["1", "2"],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

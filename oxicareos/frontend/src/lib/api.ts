@@ -1,6 +1,6 @@
-import { type ApiResponse, type PaginatedResponse } from "@/types";
+import { type ApiResponse } from "@/types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 
 function getAuthHeader(): Record<string, string> {
   if (typeof window === "undefined") return {};
@@ -8,27 +8,63 @@ function getAuthHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+/** Error carrying the HTTP status and the API's machine-readable code (e.g. FEATURE_DISABLED). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+    public data?: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...getAuthHeader(),
-      ...options.headers,
-    },
-  });
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      credentials: "include",
+      headers: {
+        ...(isForm ? {} : { "Content-Type": "application/json" }),
+        "X-Client-Platform": "web",
+        ...getAuthHeader(),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new ApiError("Unable to reach the server. Check your connection and try again.", 0, "NETWORK");
+  }
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || "Request failed");
+    throw new ApiError(data.message || "Request failed", response.status, data.code, data.data);
   }
 
   return data;
+}
+
+/** Authenticated binary download (report files). Returns an object URL the caller must revoke. */
+export async function apiFetchBlobUrl(endpoint: string): Promise<{ url: string; type: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, { credentials: "include", headers: { ...getAuthHeader(), "X-Client-Platform": "web" } });
+  } catch {
+    throw new ApiError("Unable to reach the server.", 0, "NETWORK");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(data.message || "File unavailable", response.status, data.code);
+  }
+  const blob = await response.blob();
+  return { url: URL.createObjectURL(blob), type: blob.type };
 }
 
 // ── Dashboard ─────────────────────────────────
@@ -123,6 +159,9 @@ export const pharmacyApi = {
   getLowStock: () => apiFetch("/pharmacy/low-stock"),
   addMedicine: (data: unknown) =>
     apiFetch("/pharmacy/medicines", { method: "POST", body: JSON.stringify(data) }),
+  listOrders: (status?: string) => apiFetch(`/pharmacy/orders${status ? `?status=${status}` : ""}`),
+  updateOrderStatus: (id: string, status: string, pharmacistNote?: string) =>
+    apiFetch(`/pharmacy/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status, pharmacistNote }) }),
   updateStock: (id: string, quantity: number, operation: "add" | "subtract") =>
     apiFetch(`/pharmacy/medicines/${id}/stock`, {
       method: "PATCH",
@@ -132,7 +171,10 @@ export const pharmacyApi = {
 
 // ── Lab ───────────────────────────────────────
 export const labApi = {
-  list: () => apiFetch("/lab"),
+  list: (status?: string) => apiFetch(`/lab${status ? `?status=${status}` : ""}`),
+  catalog: () => apiFetch("/lab/catalog"),
+  updateStatus: (id: string, status: string) =>
+    apiFetch(`/lab/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
   create: (data: unknown) =>
     apiFetch("/lab", { method: "POST", body: JSON.stringify(data) }),
   updateResults: (id: string, data: unknown) =>
@@ -179,6 +221,65 @@ export const staffApi = {
   updateSalary: (id: string, data: { monthlySalary?: number; annualSalary?: number; bankAccount?: string; bankName?: string; ifscCode?: string }) =>
     apiFetch(`/staff/${id}/salary`, { method: "PATCH", body: JSON.stringify(data) }),
   deactivate: (id: string) => apiFetch(`/staff/${id}`, { method: "DELETE" }),
+};
+
+// ── Patient portal (/me) ─────────────────────────
+export const portalApi = {
+  overview: () => apiFetch("/me/overview"),
+  appointments: () => apiFetch("/me/appointments"),
+  doctors: () => apiFetch("/me/doctors"),
+  requestConsultation: (data: { doctorId: string; preferredAt: string; type: string; reason: string; shareRecords: boolean }) =>
+    apiFetch("/me/consultations", { method: "POST", body: JSON.stringify(data) }),
+  reports: () => apiFetch("/me/reports"),
+  report: (id: string) => apiFetch(`/me/reports/${id}`),
+  reportFile: (id: string) => apiFetchBlobUrl(`/me/reports/${id}/file`),
+  uploadReport: (form: FormData) => apiFetch("/me/reports", { method: "POST", body: form }),
+  prescriptions: () => apiFetch("/me/prescriptions"),
+  orderPrescription: (id: string, patientNote?: string) =>
+    apiFetch(`/me/prescriptions/${id}/order`, { method: "POST", body: JSON.stringify({ patientNote }) }),
+  cancelOrder: (id: string) => apiFetch(`/me/orders/${id}/cancel`, { method: "POST" }),
+  diagnostics: () => apiFetch("/me/diagnostics"),
+  scheduleCollection: (id: string, collectionAt: string) =>
+    apiFetch(`/me/diagnostics/${id}/schedule`, { method: "POST", body: JSON.stringify({ collectionAt }) }),
+  history: () => apiFetch("/me/history"),
+  consents: () => apiFetch("/me/consents"),
+  setConsent: (scope: string, granted: boolean) =>
+    apiFetch(`/me/consents/${scope}`, { method: "PUT", body: JSON.stringify({ granted }) }),
+  aiStatus: () => apiFetch("/me/ai/status"),
+  aiConversations: () => apiFetch("/me/ai/conversations"),
+  aiCreateConversation: () => apiFetch("/me/ai/conversations", { method: "POST" }),
+  aiConversation: (id: string) => apiFetch(`/me/ai/conversations/${id}`),
+  aiSend: (id: string, content: string, retryOfMessageId?: string) =>
+    apiFetch(`/me/ai/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ content, retryOfMessageId }) }),
+};
+
+// ── Doctor workspace (/clinical) ─────────────────
+export const clinicalApi = {
+  queue: () => apiFetch("/clinical/queue"),
+  decide: (id: string, decision: "ACCEPT" | "DECLINE", extra?: { scheduledAt?: string; reason?: string }) =>
+    apiFetch(`/clinical/appointments/${id}/decision`, { method: "PATCH", body: JSON.stringify({ decision, ...extra }) }),
+  record: (patientId: string) => apiFetch(`/clinical/patients/${patientId}/record`),
+  reportFile: (patientId: string, reportId: string) => apiFetchBlobUrl(`/clinical/patients/${patientId}/reports/${reportId}/file`),
+  reviewReport: (patientId: string, reportId: string, reviewNote?: string) =>
+    apiFetch(`/clinical/patients/${patientId}/reports/${reportId}/review`, { method: "PATCH", body: JSON.stringify({ reviewNote }) }),
+  saveConsultation: (appointmentId: string, data: unknown) =>
+    apiFetch(`/clinical/appointments/${appointmentId}/consultation`, { method: "PATCH", body: JSON.stringify(data) }),
+  formulary: () => apiFetch("/clinical/formulary"),
+  prescribe: (data: unknown) => apiFetch("/clinical/prescriptions", { method: "POST", body: JSON.stringify(data) }),
+};
+
+// ── Feature flags & experiments ──────────────────
+export const featureApi = {
+  get: () => apiFetch("/features"),
+};
+
+export const experimentApi = {
+  assignment: (key: string) => apiFetch(`/experiments/${key}/assignment`),
+  track: (key: string, body: Record<string, unknown>) =>
+    apiFetch(`/experiments/${key}/events`, { method: "POST", body: JSON.stringify(body), keepalive: true }),
+  list: () => apiFetch("/experiments"),
+  results: (key: string, population: "real" | "synthetic") => apiFetch(`/experiments/${key}/results?population=${population}`),
+  demoSubjects: (key: string) => apiFetch(`/experiments/${key}/demo-subjects`),
 };
 
 export default apiFetch;

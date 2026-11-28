@@ -11,6 +11,9 @@ after every major update or task. Newest entry first.
 
 | Area | Status | Notes |
 |---|---|---|
+| Symptom check (public) | ✅ | Ported from MediSamajh; EN/HI/TE; red flags + urgency in code; local model; verified in headless Chrome end-to-end |
+| Voice input | 🟡 | On-device Whisper: English ✅, Hindi ✅ (near-exact), Telugu ❌ not offered. Tested with synthetic TTS voices, not real speakers |
+| Patient self sign-up | ✅ | PATIENT only, 18+, flag-gated; email/phone verification not built |
 | Patient portal | ✅ | Overview, reports, appointments, diagnostics, prescriptions, history, privacy |
 | Doctor workspace | ✅ | Requests, consented record, notes, follow-up, test orders, prescriptions, report review |
 | Diagnostics lifecycle | ✅ | Catalogue → order → sample → processing → results → doctor review |
@@ -23,12 +26,74 @@ after every major update or task. Newest entry first.
 | AI health assistant | ✅ | **Live via local Ollama (`qwen3.5:4b`)**. Consent, emergency screen before the LLM, guardrails and no identifiers verified end-to-end. Still needs `patient_ai_assistant` ON in Flagsmith to show in the UI |
 | AI doctor summary | ❌ | Flag wired; shows "not connected" |
 | Security baseline | ✅ | Staff-only modules, admin-only register, validation, audit logs |
-| Automated tests | ✅ | 69 backend tests passing (21 new for the AI provider, redaction, output policy, red flags); frontend build clean (29 routes) |
+| Automated tests | ✅ | 191 backend tests (incl. 81 ported safety + symptom chat + sign-up); 8 frontend tests; frontend build 31 routes |
 | Browser walkthrough of UI | ❌ | API-level walkthrough done by Claude (patient, doctor, admin, lab). No browser click-through yet: you do U1 §5 + demo flow |
 | Old static pages (dashboard, appointments list, billing, doctors, reports) | ❌ | Unchanged, still sample data |
 | Chat token bug | ❌ | Pre-existing, not fixed |
 | UI redesign ("Clarity" design system) | 🟡 | **U1 built and reviewed** (tokens, themes, `src/ui`, adaptive shell). Waiting on your test run. U2–U5 not started. |
 | Theme (System / Light / Dark) | 🟡 | Built; needs your test run |
+
+---
+
+## 2026-11-29 — Symptom check, on-device voice, patient sign-up
+
+The journey from symptoms to booking, review, lab and medicines now runs on one platform.
+
+**Added**
+- ✅ Design: `docs/symptom-chat.md`. You confirmed: on-device voice, a public chat with sign-in to book, and patient self sign-up.
+- ✅ Backend:
+  - `src/lib/symptom/` (safety + masking ported verbatim from MediSamajh, a zod v3 contract, the local-model engine)
+  - `src/lib/ai/ollama-transport.ts`: one hardened transport, shared with the AI assistant
+  - `POST /api/v1/symptom-chat` and `GET /status` (public, nothing stored)
+  - `POST /api/v1/auth/signup`
+- ✅ Flags `symptom_chat`, `symptom_chat_voice`, `patient_signup`: created live in Flagsmith by `flagsmith:provision`. The script no longer overwrites dashboard changes.
+- ✅ Frontend:
+  - `/symptom-check` (EN/HI/TE text reused from MediSamajh) and `/signup`
+  - safe `?next=` after sign-in
+  - consultation form pre-filled from the hand-off
+  - patient nav entry
+- ✅ Voice: `public/whisper-worker.js` and `src/lib/voice/use-whisper.ts`. transformers.js 4.3.2 runtime self-hosted by `npm run vendor` (runs on predev/prebuild); model revisions pinned.
+
+**Verified (by Claude)**
+- ✅ Live model:
+  - English, Hindi and Telugu follow-up questions, then guidance with the urgency floor applied
+  - red flag answered in 0.1 s with no model call
+  - known profile not asked again (after a prompt fix)
+- ✅ Voice, Node (same model and options): English exact. Hindi: base wrote Urdu script, so switched to small (Devanagari, near-exact). Telugu not usable, so not offered.
+- ✅ Voice, headless Chrome with the real worker: English 6.3 s and Hindi 17.6 s, both including first download. Hosts contacted: localhost and huggingface.co (+ its CDN) only; no audio upload.
+- ✅ Headless Chrome full flow, with 0 console errors:
+  - profile, then 4 questions, then guidance
+  - booking Sign in goes to `/login?next=/portal/appointments` (hand-off saved)
+  - Priya login, then the appointments form arrives pre-filled, with General Physician preselected and the notice shown
+  - the hand-off is used once
+- ✅ Security review (1 round): 13 findings, 0 high. 12 fixed with tests:
+  - urgency floor from the person's own words
+  - one call per IP, abort on disconnect, 25 s timeout
+  - "not me" unblock
+  - case-insensitive login
+  - text caps
+  - 32 kb body limit plus an array precheck
+  - +91 phone fix
+  - auth limiter counts failures only
+  - malformed JSON never echoed
+  - flags: keep last good during an outage
+  - pinned models plus hash-checked vendoring
+  - hand-off cleared on start over, 15 min TTL
+- 🟡 Accepted: sign-up email enumeration (generic message, rate-limited); email/phone verification not built.
+- ✅ Builds/tests: backend 191/191, frontend 8/8, `next build` 31/31.
+
+**Not added / not verified**
+- ❌ Telugu voice. ❌ Native-speaker review of the Hindi/Telugu text.
+- ❌ Real-human voice testing: only macOS TTS voices were used.
+- ❌ Email/phone verification and CAPTCHA for sign-up.
+
+**👤 Waiting on you**
+1. **Dependency upgrades (need your OK):**
+   - `next` 16.2.10 → 16.4.6: a critical advisory (RCE in the image optimizer; reachable, because `next/image` `remotePatterns` is configured)
+   - backend `npm audit fix` (non-major: body-parser, compression, engine.io, proxy-addr, qs, morgan, uuid)
+   - zod 4 is a major upgrade, so not today; mitigated by the body limit and the precheck
+2. **Browser check of voice with your own voice.** The first use downloads 77 MB (English) or 249 MB (Hindi), so use good wifi before the demo.
+3. **Flagsmith:** `doctor_ai_summary` is ON in your dashboard. The feature is not built, and the UI says so. Turn it OFF if you don't want it shown as enabled.
 
 ---
 

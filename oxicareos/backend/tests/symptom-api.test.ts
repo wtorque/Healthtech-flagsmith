@@ -60,6 +60,16 @@ describe('public symptom check', () => {
     expect(JSON.stringify(res.body)).not.toContain('xxxx');
   });
 
+  it('refuses oversized and malformed bodies without echoing them', async () => {
+    const big = await request(app).post('/api/v1/symptom-chat').set('Content-Type', 'application/json').send(JSON.stringify({ messages: 'x'.repeat(40_000) }));
+    expect(big.status).toBe(413);
+    const bad = await request(app).post('/api/v1/symptom-chat').set('Content-Type', 'application/json').send('{"secret-text": ');
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).not.toContain('secret-text');
+    const many = await request(app).post('/api/v1/symptom-chat').send({ ...chat('x'), messages: Array.from({ length: 50 }, () => ({})) });
+    expect(many.status).toBe(400);
+  });
+
   it('stores nothing', async () => {
     const before = await prisma.auditLog.count();
     await request(app).post('/api/v1/symptom-chat').send(chat('Name: Ravi, I have a headache'));
@@ -96,6 +106,17 @@ describe('patient self sign-up', () => {
     const portal = await request(app).get('/api/v1/me/overview').set('Authorization', `Bearer ${res.body.data.accessToken}`);
     expect(portal.status).toBe(200);
     expect(await prisma.auditLog.count({ where: { userId: user.id, action: 'PATIENT_SELF_SIGNUP' } })).toBe(1);
+  });
+
+  it('accepts +91 / 91 prefixes and numbers that start with 91, and signs in with any email case', async () => {
+    for (const phone of ['+91 98765 43210', '919876543210', '9198765432']) {
+      const res = await request(app).post('/api/v1/auth/signup').send(signup({ phone }));
+      expect(res.status).toBe(201);
+    }
+    const body = signup();
+    await request(app).post('/api/v1/auth/signup').send(body);
+    const login = await request(app).post('/api/v1/auth/login').send({ email: '  ' + body.email.toUpperCase(), password: TEST_PASSWORD });
+    expect(login.status).toBe(200);
   });
 
   it('gives a generic answer for an email that already exists', async () => {

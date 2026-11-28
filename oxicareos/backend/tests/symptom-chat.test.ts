@@ -156,7 +156,32 @@ describe('symptomChat() flow', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a wrong model category cannot lower the floor set by the person\'s own words', () => {
+    const out = finalizeChat(body('I have fever', { ...adult, pregnant: true }), guidance({ category: 'other', urgency: 'home_watch' }));
+    expect(out.kind === 'guidance' && out.urgency).toBe('doctor_soon');
+  });
+  it('rejects over-long questions and drops over-long options', () => {
+    expect(() => finalizeChat(body('fever'), question({ message: 'x'.repeat(301) }))).toThrow(/^BAD_/);
+    expect(() => finalizeChat(body('fever'), question({ options: ['a'.repeat(61), 'b'.repeat(61), 'ok'] }))).toThrow(/^BAD_QUESTION_OPTIONS/);
+  });
+  it('one caller gets one model call at a time', async () => {
+    let release!: () => void;
+    const slow = () => new Promise<string>((r) => { release = () => r(JSON.stringify(question())); });
+    const first = symptomChat(body('I have fever'), slow, { key: '1.2.3.4' });
+    await expect(symptomChat(body('I have fever'), slow, { key: '1.2.3.4' })).rejects.toThrow('BUSY');
+    release();
+    expect((await first).kind).toBe('question');
+  });
+});
+
 describe('runChatModel', () => {
+  it('a repeated question is rejected and the retry gives guidance', async () => {
+    const history: ChatBody['messages'] = [{ role: 'user', text: 'fever' }, { role: 'bot', text: 'How many days?' }];
+    const out = await runChatModel(body('2 days', adult, history), async (_s, payload) =>
+      JSON.stringify(JSON.parse(payload).questions_left > 0 ? question({ message: 'How many days?' }) : guidance()));
+    expect(out.kind).toBe('guidance');
+  });
   it('a rejected follow-up question makes the retry ask for guidance instead of another question', async () => {
     const seen: number[] = [];
     const out = await runChatModel(body('fever', adult, asked(1)), async (_s, payload) => {

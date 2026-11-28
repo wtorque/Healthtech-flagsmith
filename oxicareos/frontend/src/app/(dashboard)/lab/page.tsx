@@ -1,162 +1,188 @@
 "use client";
-import { FlaskConical, Plus, Clock, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
 
-const tests = [
-  { id: "LAB-2024-0089", patient: "Priya Sharma", test: "Complete Blood Count (CBC)", doctor: "Dr. A. Mehta", status: "Completed", ordered: "21 Jul 09:00", result: "Normal", price: "₹850" },
-  { id: "LAB-2024-0088", patient: "Mohammed Ali", test: "Lipid Profile", doctor: "Dr. V. Sharma", status: "Processing", ordered: "21 Jul 08:30", result: "Pending", price: "₹1,200" },
-  { id: "LAB-2024-0087", patient: "Rajesh Kumar", test: "Liver Function Test (LFT)", doctor: "Dr. S. Patel", status: "Sample Collected", ordered: "21 Jul 08:00", result: "Pending", price: "₹1,500" },
-  { id: "LAB-2024-0086", patient: "Anjali Singh", test: "Thyroid Profile (T3/T4/TSH)", doctor: "Dr. R. Gupta", status: "Ordered", ordered: "21 Jul 07:45", result: "Pending", price: "₹1,800" },
-  { id: "LAB-2024-0085", patient: "Kavita Reddy", test: "HbA1c (Glycated Haemoglobin)", doctor: "Dr. A. Mehta", status: "Completed", ordered: "20 Jul 16:00", result: "Abnormal", price: "₹600" },
-  { id: "LAB-2024-0084", patient: "Sunita Desai", test: "Urine Routine & Microscopy", doctor: "Dr. R. Gupta", status: "Cancelled", ordered: "20 Jul 14:30", result: "—", price: "₹300" },
-];
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FlaskConical, Clock, CheckCircle2, AlertCircle, X } from "lucide-react";
+import { labApi } from "@/lib/api";
+import { formatDate } from "@/lib/utils";
+import { getSessionUser } from "@/lib/session";
+import { Button, EmptyState, Skeleton } from "@/components/ui";
+import { useToast } from "@/components/ui/toast";
+import { ErrorCard, StatusBadge } from "@/components/portal/common";
 
-const statusConfig: Record<string, { bg: string; color: string; icon: React.ElementType }> = {
-  Ordered:          { bg: "#F3F4F6",  color: "#374151", icon: Clock },
-  "Sample Collected": { bg: "#DBEAFE", color: "#1D4ED8", icon: FlaskConical },
-  Processing:       { bg: "#FEF3C7",  color: "#D97706", icon: Clock },
-  Completed:        { bg: "#DCFCE7",  color: "#16A34A", icon: CheckCircle2 },
-  Cancelled:        { bg: "#FEE2E2",  color: "#DC2626", icon: XCircle },
+interface LabTest {
+  id: string;
+  testId: string;
+  testName: string;
+  status: string;
+  createdAt: string;
+  collectionScheduledAt?: string | null;
+  completedAt?: string | null;
+  price: number;
+  patient: { firstName: string; lastName: string; patientId: string };
+}
+
+const NEXT_STATUS: Record<string, { status: string; label: string } | undefined> = {
+  ORDERED: { status: "SAMPLE_COLLECTED", label: "Mark sample collected" },
+  SAMPLE_COLLECTED: { status: "PROCESSING", label: "Start processing" },
 };
 
-const summaryStats = [
-  { label: "Tests Today", value: "156", icon: <FlaskConical className="w-6 h-6" /> },
-  { label: "Pending",     value: "34",  icon: <Clock className="w-6 h-6" /> },
-  { label: "Completed",   value: "112", icon: <CheckCircle2 className="w-6 h-6" /> },
-  { label: "Abnormal",    value: "8",   icon: <AlertCircle className="w-6 h-6" /> },
-];
+const FILTERS = ["ALL", "ORDERED", "SAMPLE_COLLECTED", "PROCESSING", "COMPLETED", "CANCELLED"];
+
+function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState({ results: "", normalRange: "", unit: "", remarks: "" });
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await labApi.updateResults(test.id, {
+        results: form.results,
+        normalRange: form.normalRange || undefined,
+        unit: form.unit || undefined,
+        remarks: form.remarks || undefined,
+      });
+      toast("success", "Results saved. The report is now available to the patient.");
+      onSaved();
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Could not save results");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Enter results" onClick={onClose} style={{ position: "fixed", inset: 0, background: "var(--bg-overlay)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <form className="card animate-scaleIn" onClick={(e) => e.stopPropagation()} onSubmit={save} style={{ width: "100%", maxWidth: 560, padding: 24, display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <div>
+            <h2 style={{ fontSize: 17, fontWeight: 700, color: "var(--text-primary)" }}>{test.testName}</h2>
+            <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{test.testId} · {test.patient.firstName} {test.patient.lastName} ({test.patient.patientId})</p>
+          </div>
+          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm" aria-label="Close"><X size={16} /></button>
+        </div>
+        <div>
+          <label className="label" htmlFor="results">Results</label>
+          <textarea id="results" className="input" rows={4} required value={form.results} onChange={(e) => setForm({ ...form, results: e.target.value })} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+          <div><label className="label" htmlFor="range">Reference range</label><input id="range" className="input" value={form.normalRange} onChange={(e) => setForm({ ...form, normalRange: e.target.value })} /></div>
+          <div><label className="label" htmlFor="unit">Unit</label><input id="unit" className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></div>
+        </div>
+        <div><label className="label" htmlFor="remarks">Remarks</label><input id="remarks" className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></div>
+        <div style={{ display: "flex", gap: 8 }}><Button type="submit" loading={busy}>Save & release report</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
+      </form>
+    </div>
+  );
+}
 
 export default function LabPage() {
+  const toast = useToast();
+  const [role] = useState(() => getSessionUser()?.role ?? "");
+  const canProcess = role === "LAB_TECH" || role === "ADMIN";
+  const [tests, setTests] = useState<LabTest[] | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("ALL");
+  const [entering, setEntering] = useState<LabTest | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      setTests((await labApi.list()).data as LabTest[]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load lab tests.");
+    }
+  }, []);
+  useEffect(() => {
+    void load(); // eslint-disable-line react-hooks/set-state-in-effect -- initial data load
+  }, [load]);
+
+  const advance = async (t: LabTest, status: string) => {
+    setBusy(t.id);
+    try {
+      await labApi.updateStatus(t.id, status);
+      await load();
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : "Could not update status");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stats = useMemo(() => {
+    const list = tests ?? [];
+    const today = new Date().toDateString();
+    return [
+      { label: "Ordered today", value: list.filter((t) => new Date(t.createdAt).toDateString() === today).length, icon: <FlaskConical className="w-6 h-6" /> },
+      { label: "Awaiting sample", value: list.filter((t) => t.status === "ORDERED").length, icon: <AlertCircle className="w-6 h-6" /> },
+      { label: "In progress", value: list.filter((t) => t.status === "SAMPLE_COLLECTED" || t.status === "PROCESSING").length, icon: <Clock className="w-6 h-6" /> },
+      { label: "Completed", value: list.filter((t) => t.status === "COMPLETED").length, icon: <CheckCircle2 className="w-6 h-6" /> },
+    ];
+  }, [tests]);
+
+  const visible = (tests ?? []).filter((t) => filter === "ALL" || t.status === filter);
+
   return (
     <div className="animate-fadeIn">
-      {/* Header */}
       <div className="page-header">
         <div>
           <h1 className="page-title">Laboratory</h1>
-          <p className="page-subtitle">Manage lab test orders, samples, and results</p>
+          <p className="page-subtitle">Sample collection, processing and result release. Doctors order tests from their workspace.</p>
         </div>
-        <button className="btn btn-primary btn-sm">
-          <Plus size={14} /> Order Test
-        </button>
       </div>
 
-      {/* Stats */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "24px" }}>
-        {summaryStats.map(s => (
+        {stats.map((s) => (
           <div key={s.label} className="stat-card blue" style={{ padding: "20px" }}>
             <div style={{ marginBottom: "10px", color: "var(--primary)" }}>{s.icon}</div>
-            <div style={{ fontSize: "26px", fontWeight: "800", fontFamily: "var(--font-manrope, Manrope)", color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
-              {s.value}
-            </div>
+            <div style={{ fontSize: "26px", fontWeight: "800", fontFamily: "var(--font-manrope, Manrope)", color: "var(--text-primary)" }}>{tests ? s.value : "—"}</div>
             <div style={{ fontSize: "13px", color: "var(--text-tertiary)", marginTop: "4px" }}>{s.label}</div>
           </div>
         ))}
       </div>
 
-      {/* Tests Table */}
-      <div className="table-wrapper">
-        <div
-          style={{
-            padding: "16px 20px",
-            borderBottom: "1px solid var(--border-subtle)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <h3 style={{ fontSize: "15px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope, Manrope)" }}>
-            Today's Lab Orders
-          </h3>
-          <div style={{ display: "flex", gap: "8px" }}>
-            {["All", "Ordered", "Processing", "Completed"].map(f => (
-              <button
-                key={f}
-                style={{
-                  padding: "4px 12px",
-                  borderRadius: "100px",
-                  border: "1px solid var(--border-default)",
-                  background: f === "All" ? "var(--primary)" : "transparent",
-                  color: f === "All" ? "#fff" : "var(--text-secondary)",
-                  fontSize: "12px",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  transition: "all 150ms ease",
-                }}
-              >
-                {f}
+      {error ? <ErrorCard message={error} onRetry={load} /> : (
+        <div className="table-wrapper">
+          <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--border-subtle)", display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {FILTERS.map((f) => (
+              <button key={f} onClick={() => setFilter(f)} className={`btn btn-sm ${filter === f ? "btn-primary" : "btn-ghost"}`}>
+                {f === "ALL" ? "All" : f.replace("_", " ").toLowerCase()}
               </button>
             ))}
           </div>
+          {!tests ? (
+            <div style={{ padding: 20, display: "grid", gap: 8 }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={44} />)}</div>
+          ) : visible.length === 0 ? (
+            <EmptyState icon="🧪" title="No tests" description="Tests ordered by doctors appear here." />
+          ) : (
+            <table className="table">
+              <thead><tr><th>Test ID</th><th>Patient</th><th>Test</th><th>Ordered</th><th>Collection</th><th>Status</th><th style={{ textAlign: "right" }}>Action</th></tr></thead>
+              <tbody>
+                {visible.map((t) => {
+                  const next = NEXT_STATUS[t.status];
+                  return (
+                    <tr key={t.id}>
+                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>{t.testId}</td>
+                      <td>{t.patient.firstName} {t.patient.lastName}<div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{t.patient.patientId}</div></td>
+                      <td style={{ color: "var(--text-primary)" }}>{t.testName}</td>
+                      <td>{formatDate(t.createdAt)}</td>
+                      <td>{t.collectionScheduledAt ? `${formatDate(t.collectionScheduledAt)} ${formatDate(t.collectionScheduledAt, "time")}` : "—"}</td>
+                      <td><StatusBadge status={t.status} /></td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {canProcess && next && <Button size="sm" variant="secondary" loading={busy === t.id} onClick={() => advance(t, next.status)}>{next.label}</Button>}
+                        {canProcess && (t.status === "SAMPLE_COLLECTED" || t.status === "PROCESSING") && (
+                          <Button size="sm" style={{ marginLeft: 6 }} onClick={() => setEntering(t)}>Enter results</Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
-
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Test ID</th>
-              <th>Patient</th>
-              <th>Test Name</th>
-              <th>Ordered By</th>
-              <th>Ordered At</th>
-              <th>Price</th>
-              <th>Result</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {tests.map(t => {
-              const cfg = statusConfig[t.status] || { bg: "#F3F4F6", color: "#374151", icon: Clock };
-              const StatusIcon = cfg.icon;
-              return (
-                <tr key={t.id}>
-                  <td style={{ fontFamily: "monospace", fontSize: "12px", fontWeight: "600", color: "var(--primary)" }}>
-                    {t.id}
-                  </td>
-                  <td>
-                    <div style={{ fontSize: "13px", fontWeight: "600", color: "var(--text-primary)" }}>{t.patient}</div>
-                  </td>
-                  <td>
-                    <div style={{ fontSize: "13px", color: "var(--text-secondary)", maxWidth: "220px" }}>{t.test}</div>
-                  </td>
-                  <td style={{ fontSize: "13px", fontWeight: "500" }}>{t.doctor}</td>
-                  <td style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{t.ordered}</td>
-                  <td style={{ fontSize: "13px", fontWeight: "700" }}>{t.price}</td>
-                  <td>
-                    {t.result === "Normal" && (
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#16A34A", display: "flex", alignItems: "center", gap: "4px" }}>
-                        <CheckCircle2 size={13} /> Normal
-                      </span>
-                    )}
-                    {t.result === "Abnormal" && (
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#DC2626", display: "flex", alignItems: "center", gap: "4px" }}>
-                        <AlertCircle size={13} /> Abnormal
-                      </span>
-                    )}
-                    {(t.result === "Pending" || t.result === "—") && (
-                      <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{t.result}</span>
-                    )}
-                  </td>
-                  <td>
-                    <span
-                      style={{
-                        padding: "4px 10px", borderRadius: "100px", fontSize: "11px",
-                        fontWeight: "600", background: cfg.bg, color: cfg.color,
-                        display: "inline-flex", alignItems: "center", gap: "5px",
-                      }}
-                    >
-                      <StatusIcon size={11} />
-                      {t.status}
-                    </span>
-                  </td>
-                  <td>
-                    <button className="btn btn-secondary btn-sm">View</button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      )}
+      {entering && <ResultsDialog test={entering} onClose={() => setEntering(null)} onSaved={() => { setEntering(null); void load(); }} />}
     </div>
   );
 }

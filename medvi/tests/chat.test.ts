@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chat, finalizeChat, prepareChat, unsafeText, fallbackGuidance } from '../server/chat';
+import { chat, finalizeChat, prepareChat, unsafeText, fallbackGuidance, runChatModel } from '../server/chat';
 import { chatDemo } from '../server/chat-demo';
 import { ChatBody } from '../shared/chat';
 import type { Profile } from '../shared/safety';
@@ -170,5 +170,27 @@ describe('direct chat with unknown age', () => {
     expect(ChatBody.safeParse(body('I have fever', unknown)).success).toBe(true);
     const out = finalizeChat(body('I have fever', unknown), guidance());
     expect(out.kind === 'guidance' && out.medicine).toBeNull();
+  });
+});
+
+describe('runChatModel', () => {
+  const signal = new AbortController().signal;
+  it('a rejected follow-up question makes the retry ask for guidance instead of another question', async () => {
+    const seen: number[] = [];
+    const out = await runChatModel(body('fever', adult, asked(1)), ['m1'], async (_model, payload) => {
+      const left = JSON.parse(payload).questions_left as number;
+      seen.push(left);
+      return JSON.stringify(left > 0 ? question({ message: 'Did you take paracetamol?' }) : guidance());
+    }, signal, 1);
+    expect(out.kind).toBe('guidance');
+    expect(seen).toEqual([3, 0]);
+  });
+  it('does not force guidance on the very first question', async () => {
+    const seen: number[] = [];
+    await expect(runChatModel(body('fever'), ['m1'], async (_m, payload) => {
+      seen.push(JSON.parse(payload).questions_left);
+      return JSON.stringify(question({ message: 'Did you take paracetamol?' }));
+    }, signal, 1)).rejects.toThrow('EXPLANATION_UNAVAILABLE');
+    expect(seen.every((n) => n === 4)).toBe(true);
   });
 });

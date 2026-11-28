@@ -178,7 +178,7 @@ export function maxUrgency(a: Urgency, b: Urgency): Urgency {
 /** Minimum urgency the code insists on, whatever the AI says. */
 export function urgencyFloor(profile: Profile, category: SymptomCategory, redFlag: RedFlag | null): Urgency {
   if (redFlag) return 'emergency';
-  if (profile.ageGroup === 'infant' && category !== 'other') return 'doctor_now'; // any illness in a baby under 1
+  if (profile.ageGroup === 'infant') return 'doctor_now'; // any illness in a baby under 1
   if (profile.pregnant && ['fever', 'headache', 'vomiting', 'loose_motion'].includes(category)) return 'doctor_soon';
   if (profile.ageGroup === 'senior' && category === 'fever') return 'doctor_soon';
   return 'home_watch';
@@ -200,6 +200,40 @@ export function medicineToMention(profile: Profile, category: SymptomCategory, r
   if (category === 'headache' || category === 'fever' || category === 'body_pain') return 'paracetamol';
   if (category === 'loose_motion' || category === 'vomiting') return 'ors';
   return null;
+}
+
+const MENTION_PATTERNS: Array<[SymptomCategory, RegExp]> = [
+  ['headache', rx('head\\s*ache|\\b(sir|sar)\\s*(me\\s*)?dard|सिर\\s*दर्द|सिरदर्द|सर\\s*दर्द|తల\\s*నొప్పి')],
+  ['fever', rx('\\bfever\\b|temperature|\\bbukha+r?\\b|बुखार|జ్వరం|జ్వరము')],
+  ['body_pain', rx('body\\s*(pain|ache)s?|badan\\s*(me\\s*)?dard|शरीर\\s*(में\\s*)?दर्द|बदन\\s*(में\\s*)?दर्द|ఒళ్ళు\\s*నొప్పి|ఒళ్లు\\s*నొప్పి|ఒంటి\\s*నొప్పి')],
+  ['loose_motion', rx('loose\\s*(motion|stool)|diarr?h?o?ea|\\bdast\\b|दस्त|पतला\\s*पखाना|విరేచన')],
+  ['vomiting', rx('vomit|\\bulti\\b|उल्टी|उलटी|వాంతి|వాంతు')],
+  ['cough_cold', rx('\\bcough|\\bcold\\b|khansi|\\bsardi\\b|खांसी|सर्दी|జలుబు|దగ్గు')],
+  // Anything else: if present, the simple medicine note is not allowed.
+  ['other', rx('stomach|abdom|belly|\\bpet\\s*(me|mein)?\\s*dard|पेट|కడుపు|rash|itch|throat|\\bear\\b|\\beye\\b|tooth|urine|burning|pregnan|swelling|dizz|weak|chakkar|कमजोरी|चक्कर|खुजली|दाने|गला|आंख|कान|दांत|పొట్ట|చర్మ|దురద|తల తిరుగు|నీరసం')],
+];
+
+/** Which symptom categories the user's own words mention (any language). 'other' = something outside our simple list. */
+export function symptomMentions(text: string): Set<SymptomCategory> {
+  const t = clean(text);
+  const found = new Set<SymptomCategory>();
+  for (const [cat, re] of MENTION_PATTERNS) if (re.test(t)) found.add(cat);
+  return found;
+}
+
+/**
+ * Medicine gate for a whole conversation: the AI's category must match what the user actually wrote,
+ * and the user must not have mentioned anything outside the simple list.
+ */
+export function medicineForConversation(profile: Profile, category: SymptomCategory, userText: string, redFlag: RedFlag | null): GeneralMedicine | null {
+  const m = symptomMentions(userText);
+  if (!m.has(category) || m.has('other') || m.has('cough_cold')) return null;
+  const pain: SymptomCategory[] = ['headache', 'fever', 'body_pain'];
+  const gut: SymptomCategory[] = ['loose_motion', 'vomiting'];
+  const allPain = [...m].every((c) => pain.includes(c));
+  const allGut = [...m].every((c) => gut.includes(c));
+  if (!allPain && !allGut) return null;
+  return medicineToMention(profile, category, redFlag);
 }
 
 /** Cheap shape check for a profile that arrives over the network. */

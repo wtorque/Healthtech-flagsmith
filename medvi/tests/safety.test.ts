@@ -146,3 +146,31 @@ describe('isProfile', () => {
     expect(isProfile(null)).toBe(false);
   });
 });
+
+import { medicineForConversation, symptomMentions } from '../shared/safety';
+
+describe('medicineForConversation', () => {
+  it('allows when the AI category matches the words and nothing else is mentioned', () => {
+    expect(medicineForConversation(adult, 'fever', 'I have fever since yesterday', null)).toBe('paracetamol');
+    expect(medicineForConversation(adult, 'fever', 'bukhar aur sir dard hai', null)).toBe('paracetamol');
+    expect(medicineForConversation(adult, 'loose_motion', 'dast aur ulti ho rahi hai', null)).toBe('ors');
+    expect(medicineForConversation(adult, 'headache', 'सिर दर्द है', null)).toBe('paracetamol');
+    expect(medicineForConversation(adult, 'fever', 'జ్వరం ఉంది', null)).toBe('paracetamol');
+  });
+  it('refuses when the AI category does not match what the user wrote', () => {
+    expect(medicineForConversation(adult, 'headache', 'my stomach hurts', null)).toBeNull();
+    expect(medicineForConversation(adult, 'fever', 'I feel dizzy', null)).toBeNull();
+  });
+  it('refuses when other symptoms are mixed in', () => {
+    expect(medicineForConversation(adult, 'fever', 'fever and stomach pain', null)).toBeNull();
+    expect(medicineForConversation(adult, 'fever', 'fever with cough', null)).toBeNull();
+    expect(medicineForConversation(adult, 'fever', 'fever and loose motion', null)).toBeNull();
+  });
+  it('still respects the profile gate', () => {
+    expect(medicineForConversation({ ...adult, ageGroup: 'child' }, 'fever', 'fever', null)).toBeNull();
+    expect(medicineForConversation({ ...adult, conditions: ['ulcer'] }, 'fever', 'fever', null)).toBeNull();
+  });
+  it('symptomMentions finds categories', () => {
+    expect([...symptomMentions('headache and fever')].sort()).toEqual(['fever', 'headache']);
+  });
+});

@@ -28,7 +28,7 @@ export function providerName(): ProviderName {
 }
 
 let client: GoogleGenAI | null = null;
-function getClient(): GoogleGenAI {
+export function getClient(): GoogleGenAI {
   if (client) return client;
   const provider = providerName();
   if (provider === 'replit') {

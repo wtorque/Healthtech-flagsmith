@@ -1,10 +1,12 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { authenticate, authorize, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 // GET /api/v1/appointments
 router.get('/', async (req: AuthRequest, res: Response) => {

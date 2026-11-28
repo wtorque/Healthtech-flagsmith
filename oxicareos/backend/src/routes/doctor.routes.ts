@@ -2,10 +2,12 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma';
-import { authenticate, authorize, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 const createDoctorSchema = z.object({
   email: z.string().email(),

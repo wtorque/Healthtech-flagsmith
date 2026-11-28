@@ -1,10 +1,12 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, AuthRequest, requireStaff } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 const createConversationSchema = z.object({
   recipientId: z.string().uuid().optional(),

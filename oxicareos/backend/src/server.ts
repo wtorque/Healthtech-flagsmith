@@ -38,6 +38,7 @@ import staffRoutes from './routes/staff.routes';
 import portalRoutes from './routes/portal.routes';
 import clinicalRoutes from './routes/clinical.routes';
 import experimentRoutes, { featureRouter } from './routes/experiment.routes';
+import symptomRoutes from './routes/symptom.routes';
 import { closeFlagProvider } from './lib/flagsmith/client';
 
 const app = express();
@@ -159,6 +160,7 @@ app.use(`${API_PREFIX}/me`, portalRoutes); // patient portal (PATIENT role, self
 app.use(`${API_PREFIX}/clinical`, clinicalRoutes); // doctor workspace
 app.use(`${API_PREFIX}/features`, featureRouter); // Flagsmith-evaluated flags for the current user
 app.use(`${API_PREFIX}/experiments`, experimentRoutes);
+app.use(`${API_PREFIX}/symptom-chat`, symptomRoutes); // public symptom check (no account, nothing stored)
 
 // 404 handler
 app.use((_req, res) => {

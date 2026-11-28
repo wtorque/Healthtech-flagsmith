@@ -18,8 +18,8 @@ after every major update or task. Newest entry first.
 | Pharmacy ordering | 🟡 | Full workflow, but **demo only**: no licensed pharmacy partner |
 | Flagsmith integration (code) | ✅ | Server-side SDK, 5 flags, fallbacks, rollout gates |
 | Report-access A/B experiment (code) | ✅ | Sticky assignment, exposure + conversion tracking, results dashboard |
-| Experiment traffic (synthetic) | 🟡 | 200 simulated patients seeded (offline split). Dashboard shows full metrics under *Synthetic / demo*. Re-run with the key for Flagsmith bucketing + mirrored events |
-| Flagsmith project & keys | 👤 | Not created yet. Fallback verified live (invalid key + unreachable API → A, untracked, no crash). `npm run flagsmith:check` ready for when the key exists |
+| Experiment traffic (synthetic) | 🟡 | 200 simulated patients, **bucketed by Flagsmith** (A 96 / B 104); 699 events mirrored to Flagsmith (tagged synthetic). Simulated behaviour, not real results |
+| Flagsmith project & keys | ✅ | **Live (2026-11-28).** Project OxiCareOS (#56953), 5 flags, A/B 50/50, server key in `.env`. Overrides: Priya → B, Rajesh → A. Flags verified live via `npm run flagsmith:check` |
 | AI health assistant | ✅ | **Live via local Ollama (`qwen3.5:4b`)**. Consent, emergency screen before the LLM, guardrails and no identifiers verified end-to-end. Still needs `patient_ai_assistant` ON in Flagsmith to show in the UI |
 | AI doctor summary | ❌ | Flag wired; shows "not connected" |
 | Security baseline | ✅ | Staff-only modules, admin-only register, validation, audit logs |
@@ -29,6 +29,31 @@ after every major update or task. Newest entry first.
 | Chat token bug | ❌ | Pre-existing, not fixed |
 | UI redesign ("Clarity" design system) | 🟡 | **U1 built and reviewed** (tokens, themes, `src/ui`, adaptive shell). Waiting on your test run. U2–U5 not started. |
 | Theme (System / Light / Dark) | 🟡 | Built; needs your test run |
+
+---
+
+## 2026-11-28 — Flagsmith live
+
+**Added**
+- ✅ `npm run flagsmith:provision`, run against Flagsmith Cloud:
+  - reused the free-plan project (renamed to **OxiCareOS**, #56953)
+  - created the 5 features with their Development states and the A/B 50/50 split
+  - created server key `oxicare-backend`, written to `backend/.env`
+  - set edge-identity overrides: Priya → B, Rajesh → A
+- ✅ Provision script auto-detects `Token` vs `Api-Key` auth and reuses the existing project (free plan allows one).
+- ✅ Rotated `JWT_SECRET`, `JWT_REFRESH_SECRET` and `SESSION_SECRET` locally. The old ones are public in commit `924762d`.
+
+**Verified (live)**
+- ✅ `flagsmith:check`: all 5 features `source=FLAGSMITH`. Split works: Anjali → B, Mohammed → A from bucketing alone.
+- ✅ Assignment via API: Priya B / Rajesh A / Anjali B, all `tracked=true`, `source=FLAGSMITH`.
+- ✅ `/features` returns every flag with `source=FLAGSMITH`. AI assistant status is 200 (flag ON), `configured=true`.
+- ✅ Client exposure was recorded (Anjali, B). Admin status: `active=true`, `flagsmithConfigured=true`.
+- ✅ Seeder in live mode: A 96 / B 104 from Flagsmith bucketing; events mirrored. Synthetic results: A 67.8% vs B 73.5%, lift +8.3%, p = 0.40 (not significant).
+- ❌ Not seen yet: the events inside the Flagsmith UI, and a live `report_access_completed` (Anjali's only report is awaiting sample; Priya's Lipid Profile will trigger it in the demo).
+
+**👤 Waiting on you**
+1. Revoke or regenerate the Flagsmith API token that was pasted in chat (Account → Keys) once setup is final. The backend only needs `FLAGSMITH_SERVER_KEY`.
+2. Browser demo run-through.
 
 ---
 

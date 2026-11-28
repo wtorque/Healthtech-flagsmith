@@ -1,5 +1,6 @@
 import prisma from '../src/lib/prisma';
 import bcrypt from 'bcryptjs';
+import { seedPortalDemo } from './seed-portal';
 
 async function main() {
   console.log('🌱 Seeding Hospital OS V2 database...\n');
@@ -25,7 +26,7 @@ async function main() {
     create: {
       email: 'admin@hospital.com',
       password: adminPassword,
-      role: 'SUPER_ADMIN',
+      role: 'ADMIN',
       isActive: true,
       isEmailVerified: true,
       profile: {
@@ -172,6 +173,8 @@ async function main() {
       });
     }
   }
+
+  await seedPortalDemo();
 
   console.log('\n✅ Database seeded successfully!');
   console.log('\n📋 Login Credentials:');

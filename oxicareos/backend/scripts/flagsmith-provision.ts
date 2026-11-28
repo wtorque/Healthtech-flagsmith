@@ -39,10 +39,24 @@ const DEMO_OVERRIDES: Record<string, 'A' | 'B'> = {
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** Organisation API keys use "Api-Key"; personal account tokens (40 hex) use "Token". */
+let authScheme: 'Api-Key' | 'Token' = /^[0-9a-f]{40}$/i.test(ADMIN_KEY ?? '') ? 'Token' : 'Api-Key';
+
+async function detectAuth(): Promise<void> {
+  for (const scheme of [authScheme, authScheme === 'Token' ? 'Api-Key' : 'Token'] as const) {
+    const res = await fetch(`${API}/organisations/`, { headers: { Authorization: `${scheme} ${ADMIN_KEY}`, Accept: 'application/json' } });
+    if (res.ok) {
+      authScheme = scheme;
+      return;
+    }
+  }
+  throw new Error('Flagsmith rejected the key with both "Api-Key" and "Token" auth. Check FLAGSMITH_ADMIN_API_KEY.');
+}
+
 async function call(method: string, url: string, body?: unknown): Promise<Json> {
   const res = await fetch(url.startsWith('http') ? url : `${API}${url}`, {
     method,
-    headers: { Authorization: `Api-Key ${ADMIN_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { Authorization: `${authScheme} ${ADMIN_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -78,6 +92,9 @@ async function main(): Promise<void> {
     return;
   }
 
+  await detectAuth();
+  console.log(`Authenticated (${authScheme}).`); // toolkit:allow
+
   // 1. Organisation + project
   const orgs = await list('/organisations/');
   if (!orgs.length) throw new Error('No organisation visible to this API key.');
@@ -85,6 +102,15 @@ async function main(): Promise<void> {
   console.log(`Organisation: ${org.name} (#${org.id})`); // toolkit:allow
   const projects = await list(`/projects/?organisation=${org.id}`);
   let project = projects.find((p) => p.name === PROJECT_NAME);
+  if (!project && projects.length) {
+    // Free plan allows one project: reuse the existing one and try to rename it.
+    project = projects[0];
+    try {
+      project = await call('PATCH', `/projects/${project.id}/`, { name: PROJECT_NAME });
+    } catch {
+      console.log(`Could not rename "${project.name}"; using it as is.`); // toolkit:allow
+    }
+  }
   if (!project) project = await call('POST', '/projects/', { name: PROJECT_NAME, organisation: org.id });
   console.log(`Project: ${project.name} (#${project.id})`); // toolkit:allow
 

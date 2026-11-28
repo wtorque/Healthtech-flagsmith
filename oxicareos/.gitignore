@@ -1,1 +1,4 @@
 .DS_Store
+
+# Separate repository (MediSamajh); never commit it into OxicareOS
+medicose-ai/

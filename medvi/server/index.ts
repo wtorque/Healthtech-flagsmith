@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { ExplainBody } from '../shared/schema';
 import { ChatBody } from '../shared/chat';
 import { chat } from './chat';
+import { TranslateBody } from '../shared/translate';
+import { translate } from './translate';
 import { explain, MODELS, providerName } from './explain';
 import { rateLimit } from './rate-limit';
 
@@ -57,6 +59,18 @@ app.post('/api/chat', rateLimit({ windowMs: 10 * 60 * 1000, max: 60 }), async (r
   if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
   try {
     res.json(await chat(parsed.data));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const status: Record<string, number> = { BUSY: 429, TIMEOUT: 504, AI_NOT_CONFIGURED: 503 };
+    res.status(status[reason] ?? 503).json({ error: reason in status ? reason : 'EXPLANATION_UNAVAILABLE' });
+  }
+});
+app.post('/api/translate', rateLimit({ windowMs: 10 * 60 * 1000, max: 80 }), async (req, res): Promise<void> => {
+  const parsed = TranslateBody.safeParse(req.body);
+  req.body = undefined;
+  if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
+  try {
+    res.json(await translate(parsed.data));
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     const status: Record<string, number> = { BUSY: 429, TIMEOUT: 504, AI_NOT_CONFIGURED: 503 };

@@ -115,10 +115,11 @@ export default function Home() {
   const topRef = useRef<HTMLDivElement>(null);
   const voice = useVoice(lang);
   const flagsmith = useFlagsmith();
-  const liveFlags = useFlags([FLAG.aiPaused, FLAG.compare, FLAG.chat]);
+  const liveFlags = useFlags([FLAG.aiPaused, FLAG.compare, FLAG.chat, FLAG.interpreter]);
   // Released with a Flagsmith flag: only an explicit ON shows the entry.
   const compareOn = liveFlags[FLAG.compare]?.enabled === true;
   const chatOn = liveFlags[FLAG.chat]?.enabled === true;
+  const interpreterOn = liveFlags[FLAG.interpreter]?.enabled === true;
   const [chatDraft, setChatDraft] = useState('');
   // Only an explicit ON pauses the AI: a missing or unreachable flag never does.
   const aiEnabled = liveFlags[FLAG.aiPaused]?.enabled !== true;
@@ -370,6 +371,13 @@ export default function Home() {
                       <p className="mt-3 text-sm text-muted-foreground">{t.chat.notDoctor}</p>
                     </form>
                   </div>
+                )}
+                {interpreterOn && (
+                  <a href="#translator" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-translator">
+                    <span className="text-2xl font-bold">{t.tr.entryTitle}</span>
+                    <span className="flex-1 text-lg text-muted-foreground">{t.tr.entryText}</span>
+                    <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
+                  </a>
                 )}
                 {compareOn && (
                   <a href="#compare" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-compare">

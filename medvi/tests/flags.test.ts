@@ -24,5 +24,5 @@ test('blocked storage never breaks the app', () => {
 test('when Flagsmith is unreachable: control layout, AI on, new features off', () => {
   assert.equal(DEFAULT_FLAGS[FLAG.layout].value, LAYOUT.summaryFirst);
   assert.equal(DEFAULT_FLAGS[FLAG.aiPaused].enabled, false);
-  for (const f of [FLAG.chat, FLAG.dashboard, FLAG.compare]) assert.equal(DEFAULT_FLAGS[f].enabled, false);
+  for (const f of [FLAG.chat, FLAG.dashboard, FLAG.compare, FLAG.interpreter]) assert.equal(DEFAULT_FLAGS[f].enabled, false);
 });

@@ -47,6 +47,16 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
   adult cases, with no dose and no instruction. The AI only asks questions and words the answer, and its output is rejected
   if it names a medicine, a dose or false comfort. It works without AI for emergencies. Off until the flag is turned ON.
   Hindi and Telugu keyword lists need review by native speakers.
+- **`release_doctor_interpreter`**: **Talk to the doctor** (`#translator`). Patient and doctor each type in their own language
+  (English, Hindi, Telugu) and see the original and the translation. The AI only translates (`server/translate.ts`: it must not
+  answer, explain, add or remove anything). Text is masked in the browser and again on the server. Code checks that every number
+  (doses, days, times) in the translation matches the original and shows a loud warning if not (`numbersMatch`); number
+  words are not checked. "Check translation" translates it back, on demand only. Emergency wording shows 112/108 or
+  Tele-MANAS but the message is still translated. **Save as PDF** uses the browser print dialog (so Hindi and Telugu letters
+  come out right) and says it is a memory aid, not a medical record or proof. Nothing is stored: the conversation lives only in
+  memory and is deleted 15 minutes after the last activity, with a 60-second warning and "keep it longer", or at once with
+  "Delete now". Not built on purpose: voice input (the browser would send audio to a third party) and audio recording (needs
+  the doctor's consent and a microphone permission the app currently blocks).
 - **`release_hospital_dashboard`**: reserved for a later feature, off until released.
 - **Simulated traffic:** `npm run simulate -- --users 800` sends fake visitors (`sim_*`) through the same
   experiment, with tap rates that the script itself chooses (12% vs 17%). The resulting "lift" is **built in

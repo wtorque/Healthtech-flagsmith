@@ -6,6 +6,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import Home from '@/pages/home';
 import ComparePage from '@/pages/compare';
 import ChatPage from '@/pages/chat';
+import TranslatorPage from '@/pages/translator';
 import { registerPwa } from '@/lib/register-pwa';
 import { ENVIRONMENT_KEY, DEFAULT_FLAGS, anonymousId } from '@/lib/flags';
 import './index.css';
@@ -20,6 +21,7 @@ function Screen() {
   }, []);
   if (hash === '#compare') return <ComparePage />;
   if (hash === '#chat') return <ChatPage />;
+  if (hash === '#translator') return <TranslatorPage />;
   return <Home />;
 }
 

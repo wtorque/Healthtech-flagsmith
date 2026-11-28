@@ -14,12 +14,13 @@ export const FLAG = {
   // ON means AI explanations are paused. A missing flag means AI keeps running.
   aiPaused: 'ops_ai_paused',
   chat: 'release_symptom_chat',
+  interpreter: 'release_doctor_interpreter',
   dashboard: 'release_hospital_dashboard',
   compare: 'release_report_compare',
 } as const;
 
 export const LAYOUT = { summaryFirst: 'summary_first', urgencyFirst: 'urgency_first' } as const;
-export const EVENT = { doctorSummary: 'doctor_summary_clicked', chatStarted: 'symptom_chat_started' } as const;
+export const EVENT = { doctorSummary: 'doctor_summary_clicked', chatStarted: 'symptom_chat_started', interpreterStarted: 'interpreter_started' } as const;
 
 // The client-side environment key is public by design (it ships in every
 // browser bundle). Override it per deployment with VITE_FLAGSMITH_ENVIRONMENT_KEY.
@@ -32,6 +33,7 @@ export const DEFAULT_FLAGS = {
   [FLAG.layout]: { enabled: true, value: LAYOUT.summaryFirst },
   [FLAG.aiPaused]: { enabled: false, value: '' },
   [FLAG.chat]: { enabled: false, value: '' },
+  [FLAG.interpreter]: { enabled: false, value: '' },
   [FLAG.dashboard]: { enabled: false, value: '' },
   [FLAG.compare]: { enabled: false, value: '' },
 };

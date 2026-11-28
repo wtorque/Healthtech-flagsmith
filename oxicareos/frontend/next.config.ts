@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Pin the workspace root: a stray lockfile in the home folder otherwise makes Turbopack
+  // treat the whole home directory as the project (slow first compile, hung dev server).
+  turbopack: { root: __dirname },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "res.cloudinary.com" },

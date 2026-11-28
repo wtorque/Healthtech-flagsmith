@@ -34,7 +34,16 @@ Built for the Toggle Wars hackathon (Track 01). Flags live in `src/lib/flags.ts`
   no AI and no upload: for each test it shows better / same / worse against the normal range. If anything is worse or still
   outside the range it says to show both reports to the doctor; otherwise it only suggests mentioning them at the next visit.
   It never says a visit can be skipped. Off until the flag is turned ON in Flagsmith.
-- **`release_symptom_chat`, `release_hospital_dashboard`**: reserved for the next features, off until released.
+- **`release_symptom_chat`**: **Symptom guide** (`#chat`). The user answers a few questions about age, pregnancy and
+  long-term conditions, then describes symptoms and taps answers. Safety is decided in code, not by the AI
+  (`shared/safety.ts`, tested in `tests/safety.test.ts` and `tests/chat.test.ts`):
+  emergency or self-harm wording (English, Hindi, Telugu) shows "Call 112 / 108" or Tele-MANAS 14416 before anything is
+  sent; urgency can only be raised by the AI, never lowered below a code-set floor (e.g. any illness in a baby under 1 year
+  means "see a doctor today"); and the only medicine information shown (paracetamol, ORS) comes from a code gate for plain
+  adult cases, with no dose and no instruction. The AI only asks questions and words the answer, and its output is rejected
+  if it names a medicine, a dose or false comfort. It works without AI for emergencies. Off until the flag is turned ON.
+  Hindi and Telugu keyword lists need review by native speakers.
+- **`release_hospital_dashboard`**: reserved for a later feature, off until released.
 - **Simulated traffic:** `npm run simulate -- --users 800` sends fake visitors (`sim_*`) through the same
   experiment, with tap rates that the script itself chooses (12% vs 17%). The resulting "lift" is **built in
   and is not evidence**. Say so wherever the numbers are shown. Inside a sandbox that forces an HTTPS proxy,

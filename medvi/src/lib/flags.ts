@@ -19,7 +19,7 @@ export const FLAG = {
 } as const;
 
 export const LAYOUT = { summaryFirst: 'summary_first', urgencyFirst: 'urgency_first' } as const;
-export const EVENT = { doctorSummary: 'doctor_summary_clicked' } as const;
+export const EVENT = { doctorSummary: 'doctor_summary_clicked', chatStarted: 'symptom_chat_started' } as const;
 
 // The client-side environment key is public by design (it ships in every
 // browser bundle). Override it per deployment with VITE_FLAGSMITH_ENVIRONMENT_KEY.

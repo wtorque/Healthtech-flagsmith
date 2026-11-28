@@ -114,9 +114,10 @@ export default function Home() {
   const topRef = useRef<HTMLDivElement>(null);
   const voice = useVoice(lang);
   const flagsmith = useFlagsmith();
-  const liveFlags = useFlags([FLAG.aiPaused, FLAG.compare]);
+  const liveFlags = useFlags([FLAG.aiPaused, FLAG.compare, FLAG.chat]);
   // Released with a Flagsmith flag: only an explicit ON shows the entry.
   const compareOn = liveFlags[FLAG.compare]?.enabled === true;
+  const chatOn = liveFlags[FLAG.chat]?.enabled === true;
   // Only an explicit ON pauses the AI: a missing or unreachable flag never does.
   const aiEnabled = liveFlags[FLAG.aiPaused]?.enabled !== true;
   const aiEnabledRef = useRef(aiEnabled);
@@ -347,6 +348,13 @@ export default function Home() {
                   <span className="flex-1 text-lg text-muted-foreground">{t.cardMedsText}</span>
                   <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
                 </button>
+                {chatOn && (
+                  <a href="#chat" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-chat">
+                    <span className="text-2xl font-bold">{t.chat.entryTitle}</span>
+                    <span className="flex-1 text-lg text-muted-foreground">{t.chat.entryText}</span>
+                    <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
+                  </a>
+                )}
                 {compareOn && (
                   <a href="#compare" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-compare">
                     <span className="text-2xl font-bold">{t.compareEntry}</span>

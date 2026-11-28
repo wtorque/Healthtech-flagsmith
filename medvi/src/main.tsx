@@ -5,11 +5,12 @@ import { FlagsmithProvider } from '@flagsmith/flagsmith/react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import Home from '@/pages/home';
 import ComparePage from '@/pages/compare';
+import ChatPage from '@/pages/chat';
 import { registerPwa } from '@/lib/register-pwa';
 import { ENVIRONMENT_KEY, DEFAULT_FLAGS, anonymousId } from '@/lib/flags';
 import './index.css';
 
-// Two screens, switched by the URL hash, so no router is needed.
+// A few screens, switched by the URL hash, so no router is needed.
 function Screen() {
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
@@ -17,7 +18,9 @@ function Screen() {
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
-  return hash === '#compare' ? <ComparePage /> : <Home />;
+  if (hash === '#compare') return <ComparePage />;
+  if (hash === '#chat') return <ChatPage />;
+  return <Home />;
 }
 
 createRoot(document.getElementById('root')!).render(

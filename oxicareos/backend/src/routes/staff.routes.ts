@@ -1,13 +1,14 @@
 import { Router, Request, Response } from "express";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../lib/prisma";
 import bcrypt from "bcryptjs";
-import { authenticate, authorize } from "../middleware/auth.middleware";
+import { authenticate, authorize, requireStaff } from "../middleware/auth.middleware";
 
 const router = Router();
-const prisma = new PrismaClient();
 
 // All routes require authentication
 router.use(authenticate);
+// Staff-only module. Patient accounts use the scoped /me routes.
+router.use(requireStaff);
 
 const STAFF_ROLES = ["NURSE", "RECEPTIONIST", "PHARMACIST", "LAB_TECH", "ADMIN", "DOCTOR"];
 
@@ -90,7 +91,7 @@ router.get("/", async (req: Request, res: Response) => {
 router.get("/:id", async (req: Request, res: Response) => {
   try {
     const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       include: { profile: true, staffProfile: true },
     });
 
@@ -227,21 +228,21 @@ router.patch("/:id/role", authorize("ADMIN"), async (req: Request, res: Response
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       include: { staffProfile: true },
     });
     if (!user) return res.status(404).json({ success: false, message: "Staff member not found" });
 
     // Update user role
     await prisma.user.update({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       data: { role },
     });
 
     // Update staff profile designation/department if provided
     if (user.staffProfile && (designation || department)) {
       await prisma.staffProfile.update({
-        where: { userId: req.params.id },
+        where: { userId: String(req.params.id) },
         data: {
           ...(designation && { designation }),
           ...(department && { department }),
@@ -265,7 +266,7 @@ router.patch("/:id/salary", authorize("ADMIN"), async (req: Request, res: Respon
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       include: { staffProfile: true },
     });
     if (!user) return res.status(404).json({ success: false, message: "Staff member not found" });
@@ -275,7 +276,7 @@ router.patch("/:id/salary", authorize("ADMIN"), async (req: Request, res: Respon
 
     if (user.staffProfile) {
       await prisma.staffProfile.update({
-        where: { userId: req.params.id },
+        where: { userId: String(req.params.id) },
         data: {
           monthlySalary: monthly,
           annualSalary: annual,
@@ -287,7 +288,7 @@ router.patch("/:id/salary", authorize("ADMIN"), async (req: Request, res: Respon
     } else {
       await prisma.staffProfile.create({
         data: {
-          userId: req.params.id,
+          userId: String(req.params.id),
           designation: user.role,
           department: "General",
           monthlySalary: monthly,
@@ -310,25 +311,25 @@ router.patch("/:id", authorize("ADMIN"), async (req: Request, res: Response) => 
   try {
     const { isActive, firstName, lastName, phone, shiftType, emergencyContact } = req.body;
 
-    const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+    const user = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
     if (!user) return res.status(404).json({ success: false, message: "Staff member not found" });
 
     await prisma.$transaction([
       prisma.user.update({
-        where: { id: req.params.id },
+        where: { id: String(req.params.id) },
         data: { ...(isActive !== undefined && { isActive }) },
       }),
       ...(firstName || lastName || phone
         ? [
             prisma.userProfile.upsert({
-              where: { userId: req.params.id },
+              where: { userId: String(req.params.id) },
               update: {
                 ...(firstName && { firstName }),
                 ...(lastName && { lastName }),
                 ...(phone && { phone }),
               },
               create: {
-                userId: req.params.id,
+                userId: String(req.params.id),
                 firstName: firstName || "",
                 lastName: lastName || "",
                 phone,
@@ -339,13 +340,13 @@ router.patch("/:id", authorize("ADMIN"), async (req: Request, res: Response) => 
       ...(shiftType || emergencyContact
         ? [
             prisma.staffProfile.upsert({
-              where: { userId: req.params.id },
+              where: { userId: String(req.params.id) },
               update: {
                 ...(shiftType && { shiftType }),
                 ...(emergencyContact && { emergencyContact }),
               },
               create: {
-                userId: req.params.id,
+                userId: String(req.params.id),
                 designation: user.role,
                 department: "General",
                 shiftType: shiftType || "MORNING",
@@ -365,12 +366,12 @@ router.patch("/:id", authorize("ADMIN"), async (req: Request, res: Response) => 
 // ── DELETE /staff/:id — Deactivate staff (Admin only) ─────────────────
 router.delete("/:id", authorize("ADMIN"), async (req: Request, res: Response) => {
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.params.id } });
+    const user = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
     if (!user) return res.status(404).json({ success: false, message: "Staff member not found" });
 
     // Soft-delete: just deactivate
     await prisma.user.update({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       data: { isActive: false },
     });
 

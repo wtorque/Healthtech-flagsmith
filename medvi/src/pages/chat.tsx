@@ -358,11 +358,13 @@ function GuidanceCard({ g, c, t, paused }: { g: Guidance; c: (typeof dictionarie
       ) : (
         <>
           {g.message && <p className={`${card} p-5 text-xl`}>{g.message}</p>}
-          <div className={`${card} p-5`}>
-            <div className={kicker}>{c.causesTitle}</div>
-            <ul className="mt-2 list-disc space-y-1 pl-6 text-lg">{g.possible_causes.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            <p className="mt-3 text-base text-muted-foreground">{c.causesNote}</p>
-          </div>
+          {g.possible_causes.length > 0 && (
+            <div className={`${card} p-5`}>
+              <div className={kicker}>{c.causesTitle}</div>
+              <ul className="mt-2 list-disc space-y-1 pl-6 text-lg">{g.possible_causes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <p className="mt-3 text-base text-muted-foreground">{c.causesNote}</p>
+            </div>
+          )}
           {g.watch_for.length > 0 && (
             <div className={`${card} p-5`}>
               <div className={kicker}>{c.watchTitle}</div>

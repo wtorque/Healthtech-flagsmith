@@ -49,12 +49,30 @@ describe('finalizeChat', () => {
     const out = finalizeChat(body('my stomach hurts'), guidance({ category: 'headache' }));
     expect(out.kind === 'guidance' && out.medicine).toBeNull();
   });
-  it('rejects medicine names, doses and false comfort in any field', () => {
-    for (const bad of ['Take paracetamol 500 mg', 'This is safe.', 'There is nothing to worry about', 'You have dengue', 'Try an antibiotic']) {
-      expect(() => finalizeChat(body('fever'), guidance({ message: bad }))).toThrow('BAD_CONTENT');
-      expect(() => finalizeChat(body('fever'), guidance({ watch_for: [bad] }))).toThrow('BAD_CONTENT');
-      expect(() => finalizeChat(body('fever'), question({ options: [bad, 'x'] }))).toThrow('BAD_CONTENT');
+  it('drops a single unsafe line but keeps the rest of the answer', () => {
+    const out = finalizeChat(body('fever'), guidance({
+      ask_doctor: ['What could be causing this?', 'Is it safe to take a medicine for fever?', 'Can I take paracetamol 500 mg?', 'Do I need tests?'],
+      watch_for: ['It gets worse', 'Take an antibiotic'],
+      possible_causes: ['Common viral infections', 'This is nothing to worry about'],
+    }));
+    expect(out.kind).toBe('guidance');
+    if (out.kind !== 'guidance') return;
+    expect(out.ask_doctor).toEqual(['What could be causing this?', 'Do I need tests?']);
+    expect(out.watch_for).toEqual(['It gets worse']);
+    expect(out.possible_causes).toEqual(['Common viral infections']);
+  });
+  it('an unsafe main message is blanked, the rest is kept', () => {
+    for (const bad of ['Take paracetamol 500 mg', 'This is safe.', 'You have dengue']) {
+      const out = finalizeChat(body('fever'), guidance({ message: bad }));
+      expect(out.kind === 'guidance' && out.message).toBe('');
     }
+  });
+  it('an answer with no usable wording at all is rejected', () => {
+    expect(() => finalizeChat(body('fever'), guidance({ message: 'Take paracetamol', possible_causes: ['Try an antibiotic'] }))).toThrow('BAD_FLOW');
+  });
+  it('an unsafe question or unsafe options are rejected', () => {
+    expect(() => finalizeChat(body('fever'), question({ message: 'Did you take paracetamol 500 mg?' }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), question({ options: ['Crocin', 'x'] }))).toThrow('BAD_FLOW');
   });
   it('allows a question while questions remain, and not after the limit', () => {
     expect(finalizeChat(body('fever'), question()).kind).toBe('question');
@@ -64,7 +82,7 @@ describe('finalizeChat', () => {
     expect(() => finalizeChat(body('fever'), question({ options: ['only one'] }))).toThrow('BAD_FLOW');
     expect(() => finalizeChat(body('fever'), { nonsense: true })).toThrow();
     expect(() => finalizeChat(body('fever'), guidance({ urgency: 'whenever' }))).toThrow();
-    expect(() => finalizeChat(body('fever'), guidance({ possible_causes: [] }))).toThrow('BAD_FLOW');
+    expect(() => finalizeChat(body('fever'), guidance({ possible_causes: [], message: '' }))).toThrow('BAD_FLOW');
   });
 });
 

@@ -9,7 +9,9 @@ import { getClient, MODELS, providerName, withModelFallback } from './explain';
 import { chatDemo } from './chat-demo';
 
 const LANGUAGE_NAMES = { en: 'English', hi: 'Hindi', te: 'Telugu' } as const;
-const TIMEOUT_MS = 45_000;
+const TIMEOUT_MS = 55_000;
+// One slow model must not use up all the time: after this the next model is tried.
+const PER_CALL_MS = 18_000;
 let inFlight = 0;
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT_AI) || 5;
 
@@ -57,32 +59,37 @@ export const unsafeText = (s: string) => DOSE.test(s) || DRUG_WORDS.test(s) || F
 const userText = (b: ChatBody) => b.messages.filter((m) => m.role === 'user').map((m) => m.text).join('\n');
 export const questionsAsked = (b: ChatBody) => b.messages.filter((m) => m.role === 'bot').length;
 
-/** Checks the model's answer and pins every safety field to code. Throws BAD_* on anything off. */
+/**
+ * Checks the model's answer and pins every safety field to code. Throws BAD_* on anything unusable.
+ * A single unsafe line (a medicine name, a dose, false comfort) is DROPPED, the rest of the answer is kept:
+ * one bad doctor-question must not throw away a good answer. A bad main message or bad question rejects it.
+ */
 export function finalizeChat(input: ChatBody, raw: unknown, mode: 'ai' | 'demo' = 'ai'): ChatResponse {
   const out = ChatModelOutput.parse(raw);
   const left = MAX_QUESTIONS - questionsAsked(input);
-  const texts = [out.message, ...out.options, ...out.possible_causes, ...out.watch_for, ...out.ask_doctor];
-  if (texts.some(unsafeText)) throw new Error('BAD_CONTENT');
-  const trim = (a: string[], n: number) => a.map((s) => s.trim()).filter(Boolean).slice(0, n);
+  const clean = (a: string[], n: number) => a.map((x) => x.trim()).filter((x) => x && !unsafeText(x)).slice(0, n);
+  const message = out.message.trim();
 
   if (out.type === 'question') {
-    const options = trim(out.options, 5);
-    if (left <= 0 || options.length < 2 || !out.message.trim()) throw new Error('BAD_FLOW');
-    return { kind: 'question', message: out.message.trim(), options, mode };
+    const options = clean(out.options, 5);
+    if (left <= 0 || options.length < 2 || !message || unsafeText(message)) throw new Error('BAD_FLOW');
+    return { kind: 'question', message, options, mode };
   }
   const p = input.profile;
   const floor = urgencyFloor(p, out.category, null);
   const urgency = maxUrgency(out.urgency, floor);
-  const ask = trim(out.ask_doctor, 3);
-  const causes = trim(out.possible_causes, 3);
-  if (!out.message.trim() || causes.length === 0 || ask.length < 1) throw new Error('BAD_FLOW');
   const doctor = p.ageGroup === 'infant' || p.ageGroup === 'child' ? 'pediatrician' : out.doctor;
   // A medicine note only for calm situations; the code, not the model, decides.
   const medicine = urgency === 'home_watch' || urgency === 'doctor_soon'
     ? medicineForConversation(p, out.category, userText(input), null) : null;
+  const possible_causes = clean(out.possible_causes, 3);
+  // Without any usable wording at all, the fixed code-only advice is the honest answer.
+  const safeMessage = unsafeText(message) ? '' : message;
+  if (possible_causes.length === 0 && !safeMessage) throw new Error('BAD_FLOW');
   return {
     kind: 'guidance', mode, fallback: false, category: out.category, urgency, doctor,
-    message: out.message.trim(), possible_causes: causes, watch_for: trim(out.watch_for, 4), ask_doctor: ask, medicine,
+    message: safeMessage, possible_causes,
+    watch_for: clean(out.watch_for, 4), ask_doctor: clean(out.ask_doctor, 3), medicine,
   };
 }
 
@@ -111,7 +118,7 @@ async function generate(input: ChatBody, signal: AbortSignal): Promise<ChatRespo
       config: {
         systemInstruction: chatSystemPrompt(input.language),
         responseMimeType: 'application/json', responseJsonSchema: jsonSchema,
-        temperature: 0.2, maxOutputTokens: 2048, abortSignal: signal,
+        temperature: 0.2, maxOutputTokens: 2048, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(PER_CALL_MS)]),
       },
     });
     return finalizeChat(input, JSON.parse(result.text || ''));

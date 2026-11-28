@@ -156,6 +156,8 @@ export async function withModelFallback<T>(
         const status = statusOf(error);
         if (status !== undefined && [400, 401, 403].includes(status)) throw new Error('EXPLANATION_UNAVAILABLE');
         if (status === 404 || status === 429 || (status !== undefined && status >= 500)) break;
+        // A call that ran out of its own time limit: go to the next model instead of waiting again.
+        if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) break;
         if (attempt === 1) await new Promise(resolve => setTimeout(resolve, retryDelayMs));
       }
     }

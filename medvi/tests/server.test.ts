@@ -108,3 +108,14 @@ test('when every model fails the caller gets EXPLANATION_UNAVAILABLE', async () 
   await assert.rejects(withModelFallback(['a', 'b'], async () => { throw providerError(503); },
     new AbortController().signal, 0), /EXPLANATION_UNAVAILABLE/);
 });
+
+test('a model that runs out of its own time limit is skipped, not retried', async () => {
+  const calls: string[] = [];
+  const out = await withModelFallback(['slow', 'fast'], async (m) => {
+    calls.push(m);
+    if (m === 'slow') { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; }
+    return 'ok';
+  }, new AbortController().signal, 1);
+  assert.equal(out, 'ok');
+  assert.deepEqual(calls, ['slow', 'fast']);
+});

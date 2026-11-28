@@ -79,6 +79,8 @@ export const dashboardApi = {
 export const authApi = {
   login: (email: string, password: string) =>
     apiFetch("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  signup: (data: { firstName: string; lastName: string; email: string; password: string; phone: string; dateOfBirth: string; gender: string; acceptTerms: boolean }) =>
+    apiFetch("/auth/signup", { method: "POST", body: JSON.stringify(data) }),
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
   me: () => apiFetch("/auth/me"),
 };
@@ -283,3 +285,9 @@ export const experimentApi = {
 };
 
 export default apiFetch;
+
+// ── Public symptom check (no account; nothing stored) ──
+export const symptomApi = {
+  status: () => apiFetch<{ enabled: boolean; voice: boolean; signup: boolean; ai: boolean }>("/symptom-chat/status"),
+  chat: (body: unknown) => apiFetch("/symptom-chat", { method: "POST", body: JSON.stringify(body) }),
+};

@@ -162,7 +162,9 @@ export type Condition = 'bloodThinner' | 'kidneyLiver' | 'ulcer' | 'allergyPainM
 export const CONDITIONS: readonly Condition[] = ['bloodThinner', 'kidneyLiver', 'ulcer', 'allergyPainMeds', 'diabetes', 'heartBP', 'other'];
 export const AGE_GROUPS: readonly AgeGroup[] = ['infant', 'child', 'adult', 'senior'];
 
-export interface Profile { ageGroup: AgeGroup; pregnant: boolean; conditions: Condition[] }
+/** 'unknown' = the person chatted directly without the quick questions. Code then adds no medicine note. */
+export type ProfileAge = AgeGroup | 'unknown';
+export interface Profile { ageGroup: ProfileAge; pregnant: boolean; conditions: Condition[] }
 
 export type SymptomCategory = 'headache' | 'fever' | 'body_pain' | 'loose_motion' | 'vomiting' | 'cough_cold' | 'other';
 export const SYMPTOM_CATEGORIES: readonly SymptomCategory[] = ['headache', 'fever', 'body_pain', 'loose_motion', 'vomiting', 'cough_cold', 'other'];
@@ -240,7 +242,7 @@ export function medicineForConversation(profile: Profile, category: SymptomCateg
 export function isProfile(x: unknown): x is Profile {
   if (!x || typeof x !== 'object') return false;
   const p = x as Record<string, unknown>;
-  return typeof p.ageGroup === 'string' && (AGE_GROUPS as readonly string[]).includes(p.ageGroup)
+  return typeof p.ageGroup === 'string' && (p.ageGroup === 'unknown' || (AGE_GROUPS as readonly string[]).includes(p.ageGroup))
     && typeof p.pregnant === 'boolean'
     && Array.isArray(p.conditions) && p.conditions.every((c) => (CONDITIONS as readonly unknown[]).includes(c));
 }

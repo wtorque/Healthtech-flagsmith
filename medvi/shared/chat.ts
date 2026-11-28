@@ -18,7 +18,7 @@ export const ChatMessage = z.object({
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
 export const ChatProfile = z.object({
-  ageGroup: z.enum(AGE_GROUPS),
+  ageGroup: z.enum([...AGE_GROUPS, 'unknown']),
   pregnant: z.boolean(),
   conditions: z.array(z.enum(CONDITIONS)).max(CONDITIONS.length),
 });

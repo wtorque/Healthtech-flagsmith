@@ -133,3 +133,12 @@ describe('chat() flow', () => {
     expect(f.kind === 'guidance' && f.medicine).toBeNull();
   });
 });
+
+describe('direct chat with unknown age', () => {
+  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [] };
+  it('request is accepted but no medicine note is ever shown', () => {
+    expect(ChatBody.safeParse(body('I have fever', unknown)).success).toBe(true);
+    const out = finalizeChat(body('I have fever', unknown), guidance());
+    expect(out.kind === 'guidance' && out.medicine).toBeNull();
+  });
+});

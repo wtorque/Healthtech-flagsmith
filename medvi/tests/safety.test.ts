@@ -174,3 +174,14 @@ describe('medicineForConversation', () => {
     expect([...symptomMentions('headache and fever')].sort()).toEqual(['fever', 'headache']);
   });
 });
+
+describe('unknown profile (direct chat, quick questions skipped)', () => {
+  const unknown: Profile = { ageGroup: 'unknown', pregnant: false, conditions: [] };
+  it('never gets a medicine note', () => {
+    expect(medicineToMention(unknown, 'fever', null)).toBeNull();
+    expect(medicineForConversation(unknown, 'fever', 'I have fever', null)).toBeNull();
+  });
+  it('is a valid profile over the network', () => {
+    expect(isProfile(unknown)).toBe(true);
+  });
+});

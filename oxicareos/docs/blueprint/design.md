@@ -52,6 +52,15 @@
 - **Trust Strip:** Micro-badges: *"No login needed for symptom check"*, *"Photos never leave your browser"*, *"Verified local doctors"*.
 
 ### B. Triage Conversation & Tier Cards (`/triage`)
+- **One question at a time (owner request, 2026-11-29).** There is no upfront form. The chat itself asks, in this order:
+  1. "What is the age…?" Type a number (e.g. 17) or tap an option.
+  2. "Are you pregnant?" Adults only.
+  3. "Any long-term illness?" yes / no.
+  4. "Which ones?" Multi-select, then Done.
+  5. "Now tell me what is bothering you."
+  - After that, the AI follow-ups also come one per turn.
+  - Emergency wording is caught at every step, including the age question.
+  - Switching the language re-renders the questions.
 - Clean single-column chat (`max-w-2xl mx-auto`) with smooth `150ms–220ms` micro-transitions.
 - **Tier 1 Card:** Soft emerald border, actionable 3-bullet self-care checklist, "Watch for these warning signs" expandable footer.
 - **Tier 2 Specialist Card:** Amber header showing detected Specialty + distance-ranked Hospital/Doctor Cards:

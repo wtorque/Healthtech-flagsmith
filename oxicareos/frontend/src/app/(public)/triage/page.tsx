@@ -78,7 +78,11 @@ export default function TriagePage() {
   const [statusError, setStatusError] = useState(false);
   const [isPatient, setIsPatient] = useState(false);
 
-  const [step, setStep] = useState<"profile" | "chat">("profile");
+  // Intake: the chat asks one question at a time (age → pregnancy → long-term illness → symptoms).
+  type IntakeStep = "age" | "pregnant" | "condAsk" | "condPick" | "done";
+  type IntakeMsg = { role: "bot"; key: "askAge" | "ageInvalid" | "askPregnant" | "askConditions" | "pickConditions" | "nowDescribe" } | { role: "user"; text: string };
+  const [intake, setIntake] = useState<IntakeStep>("age");
+  const [intakeLog, setIntakeLog] = useState<IntakeMsg[]>([{ role: "bot", key: "askAge" }]);
   const [ageGroup, setAgeGroup] = useState<ProfileAge | null>(null);
   const [pregnant, setPregnant] = useState<boolean | null>(null);
   const [conditions, setConditions] = useState<Condition[]>([]);
@@ -125,7 +129,41 @@ export default function TriagePage() {
     }),
     [ageGroup, pregnant, conditions, noConditions],
   );
-  const canContinue = ageGroup !== null && (ageGroup !== "adult" || pregnant !== null);
+
+  const answer = (text: string, next: IntakeStep, ask?: IntakeMsg & { role: "bot" }) => {
+    setIntakeLog((l) => [...l, { role: "user", text }, ...(ask ? [ask] : [])]);
+    setIntake(next);
+  };
+  const askConditions = { role: "bot" as const, key: "askConditions" as const };
+  const pickAge = (a: ProfileAge, label: string) => {
+    setAgeGroup(a);
+    setPregnant(null);
+    if (a === "adult") answer(label, "pregnant", { role: "bot", key: "askPregnant" });
+    else answer(label, "condAsk", askConditions);
+  };
+  const typedAge = (raw: string) => {
+    setDraft("");
+    // Emergency wording is caught at every step, even while we are only asking the age.
+    const flag = detectRedFlag(raw);
+    if (flag) {
+      setIntakeLog((l) => [...l, { role: "user", text: protectText(raw).maskedText.slice(0, 200) }]);
+      setRedFlag(flag);
+      return;
+    }
+    const digits = raw.match(/\d+(?:\.\d+)?/)?.[0];
+    const n = digits === undefined ? NaN : Number(digits);
+    if (!Number.isFinite(n) || n < 0 || n > 120) {
+      setIntakeLog((l) => [...l, { role: "user", text: raw.trim().slice(0, 40) }, { role: "bot", key: "ageInvalid" }]);
+      return;
+    }
+    const group: ProfileAge = n < 1 ? "infant" : n < 18 ? "child" : n < 65 ? "adult" : "senior";
+    pickAge(group, t.years(Math.floor(n)));
+  };
+  const finishConditions = (label: string, list: Condition[], none: boolean) => {
+    setConditions(list);
+    setNoConditions(none);
+    answer(label, "done", { role: "bot", key: "nowDescribe" });
+  };
   const tier: 1 | 2 | 3 | null = redFlag ? 3 : result ? result.tier : null;
 
   // Location for ranking: ask the browser once; fall back to the city centre.
@@ -226,7 +264,12 @@ export default function TriagePage() {
     setChosen(null);
     setError("");
     setDraft("");
-    setStep("profile");
+    setIntake("age");
+    setIntakeLog([{ role: "bot", key: "askAge" }]);
+    setAgeGroup(null);
+    setPregnant(null);
+    setConditions([]);
+    setNoConditions(false);
   };
 
   const book = (d: RankedDoctor) => {
@@ -305,47 +348,54 @@ export default function TriagePage() {
       <Banner tone="info">{t.notDoctor} {t.noNames}</Banner>
       {status?.aiPaused && <Banner tone="warning">{t.aiPausedNote}</Banner>}
 
-      {step === "profile" ? (
-        <Card>
-          <h2 className="text-headline font-semibold">{t.profileTitle}</h2>
-          <p className="mt-1 text-footnote text-fg-3">{t.profileNote}</p>
-          <fieldset className="mt-4">
-            <legend className="mb-2 text-callout font-medium">{t.ageQ}</legend>
-            <div className="flex flex-wrap gap-2">
-              {AGES.map((a) => (
-                <Chip key={a} selected={ageGroup === a} onClick={() => { setAgeGroup(a); if (a !== "adult") setPregnant(null); }}>{t.age[a]}</Chip>
-              ))}
-            </div>
-          </fieldset>
-          {ageGroup === "adult" && (
-            <fieldset className="mt-4">
-              <legend className="mb-2 text-callout font-medium">{t.pregnantQ}</legend>
-              <div className="flex gap-2">
-                <Chip selected={pregnant === true} onClick={() => setPregnant(true)}>{t.yes}</Chip>
-                <Chip selected={pregnant === false} onClick={() => setPregnant(false)}>{t.no}</Chip>
-              </div>
-            </fieldset>
-          )}
-          <fieldset className="mt-4">
-            <legend className="mb-2 text-callout font-medium">{t.condQ}</legend>
-            <div className="flex flex-wrap gap-2">
-              {CONDITIONS.map((c) => (
-                <Chip key={c} selected={conditions.includes(c)} onClick={() => { setNoConditions(false); setConditions((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c])); }}>
-                  {t.cond[c]}
-                </Chip>
-              ))}
-              <Chip selected={noConditions} onClick={() => { setConditions([]); setNoConditions((v) => !v); }}>{t.condNone}</Chip>
-            </div>
-          </fieldset>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <Button disabled={!canContinue} onClick={() => setStep("chat")}>{t.next}</Button>
-            <Button variant="plain" onClick={() => { setAgeGroup("unknown"); setStep("chat"); }}>{t.start}</Button>
-          </div>
-        </Card>
-      ) : (
-        <Card className="grid gap-4">
+      <Card className="grid gap-4">
           <div aria-live="polite" className="grid gap-3">
-            {messages.length === 0 && <p className="text-body text-fg-2">{t.homeGreeting}</p>}
+            {intakeLog.map((m, i) => (
+              <div key={`in-${i}`} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[85%] rounded-lg px-4 py-2 text-body leading-relaxed ${m.role === "user" ? "bg-accent-fill text-on-accent" : "bg-surface-2 text-fg"}`}>
+                  <span className="sr-only">{m.role === "user" ? t.you : t.guide}: </span>
+                  {m.role === "user" ? m.text : t[m.key]}
+                </div>
+              </div>
+            ))}
+            {intake === "age" && (
+              <div className="flex flex-wrap gap-2">
+                {AGES.map((a) => <Chip key={a} onClick={() => pickAge(a, t.age[a])}>{t.age[a]}</Chip>)}
+                <Chip onClick={() => pickAge("unknown", t.skip)}>{t.skip}</Chip>
+              </div>
+            )}
+            {intake === "pregnant" && (
+              <div className="flex flex-wrap gap-2">
+                <Chip onClick={() => { setPregnant(true); answer(t.yes, "condAsk", askConditions); }}>{t.yes}</Chip>
+                <Chip onClick={() => { setPregnant(false); answer(t.no, "condAsk", askConditions); }}>{t.no}</Chip>
+                <Chip onClick={() => { setPregnant(false); answer(t.notApplicable, "condAsk", askConditions); }}>{t.notApplicable}</Chip>
+              </div>
+            )}
+            {intake === "condAsk" && (
+              <div className="flex flex-wrap gap-2">
+                <Chip onClick={() => answer(t.yes, "condPick", { role: "bot", key: "pickConditions" })}>{t.yes}</Chip>
+                <Chip onClick={() => finishConditions(t.no, [], true)}>{t.no}</Chip>
+                <Chip onClick={() => finishConditions(t.skip, [], false)}>{t.skip}</Chip>
+              </div>
+            )}
+            {intake === "condPick" && (
+              <div className="grid gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {CONDITIONS.map((c) => (
+                    <Chip key={c} selected={conditions.includes(c)} onClick={() => setConditions((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]))}>{t.cond[c]}</Chip>
+                  ))}
+                </div>
+                <div>
+                  <Button
+                    size="sm"
+                    disabled={conditions.length === 0}
+                    onClick={() => finishConditions(conditions.map((c) => t.cond[c]).join(", "), conditions, false)}
+                  >
+                    {t.done}
+                  </Button>
+                </div>
+              </div>
+            )}
             {messages.map((m, i) => (
               <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[85%] rounded-lg px-4 py-2 text-body leading-relaxed ${m.role === "user" ? "bg-accent-fill text-on-accent" : "bg-surface-2 text-fg"}`}>
@@ -475,8 +525,8 @@ export default function TriagePage() {
           {error && <p role="alert" className="text-callout text-critical">{error}</p>}
 
           {!result && !redFlag && (
-            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
-              {messages.length === 0 && (
+            <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (intake === "age") typedAge(draft); else if (intake === "done") void send(draft); }}>
+              {intake === "done" && messages.length === 0 && (
                 <div className="flex flex-wrap gap-2">
                   {QUICK.map((q) => <Chip key={q} onClick={() => void send(t.quick[q].text)}>{t.quick[q].label}</Chip>)}
                 </div>
@@ -487,26 +537,27 @@ export default function TriagePage() {
                 className="input min-h-[80px] resize-y"
                 maxLength={600}
                 value={draft}
-                placeholder={awaitingOption ? t.ownAnswer : t.placeholder}
+                placeholder={intake === "age" ? "17" : intake !== "done" ? t.tapAbove : awaitingOption ? t.ownAnswer : t.placeholder}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    void send(draft);
+                    if (intake === "age") typedAge(draft);
+                    else if (intake === "done") void send(draft);
                   }
                 }}
-                disabled={pending}
+                inputMode={intake === "age" ? "numeric" : undefined}
+                disabled={pending || (intake !== "age" && intake !== "done")}
               />
               <div><Button type="submit" loading={pending} disabled={!draft.trim()}><Send size={16} aria-hidden /> {t.send}</Button></div>
             </form>
           )}
 
-          {(messages.length > 0 || result) && (
+          {(messages.length > 0 || result || intakeLog.length > 1) && (
             <div><Button variant="plain" size="sm" onClick={startOver}><RotateCcw size={14} aria-hidden /> {t.startOver}</Button></div>
           )}
           <div ref={endRef} />
         </Card>
-      )}
     </div>
   );
 }

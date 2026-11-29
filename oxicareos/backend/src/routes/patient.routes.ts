@@ -122,7 +122,14 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
           orderBy: { scheduledAt: 'desc' },
           include: { doctor: { select: { specialization: true, user: { select: { profile: { select: { firstName: true, lastName: true } } } } } } },
         },
-        admissions: { take: 10, orderBy: { admittedAt: 'desc' }, include: { room: { select: { roomNumber: true, type: true, floor: true, wing: true } } } },
+        admissions: {
+          take: 10,
+          orderBy: { admittedAt: 'desc' },
+          include: {
+            room: { select: { roomNumber: true, type: true, floor: true, wing: true } },
+            attendingDoctor: { select: { specialization: true, user: { select: { profile: { select: { firstName: true, lastName: true } } } } } },
+          },
+        },
         labTests: { take: 15, orderBy: { createdAt: 'desc' } },
         vitals: { take: 1, orderBy: { recordedAt: 'desc' } },
         bills: { take: 5, orderBy: { createdAt: 'desc' } },

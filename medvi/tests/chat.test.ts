@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chat, finalizeChat, prepareChat, unsafeText, fallbackGuidance, runChatModel } from '../server/chat';
+import { chat, finalizeChat, prepareChat, unsafeText, fallbackGuidance, runChatModel, publicReason } from '../server/chat';
 import { chatDemo } from '../server/chat-demo';
 import { ChatBody } from '../shared/chat';
 import type { Profile } from '../shared/safety';
@@ -192,5 +192,15 @@ describe('runChatModel', () => {
       return JSON.stringify(question({ message: 'Did you take paracetamol?' }));
     }, signal, 1)).rejects.toThrow('EXPLANATION_UNAVAILABLE');
     expect(seen.every((n) => n === 4)).toBe(true);
+  });
+});
+
+describe('publicReason', () => {
+  it('never passes provider text on to the browser', () => {
+    const r = publicReason('gemini-3.5-flash: provider HTTP 429: {"error":{"message":"You exceeded your current quota"}} | gemini-3.1-flash-lite: AbortError');
+    expect(r).toBe('rate_limited,timeout');
+    expect(publicReason('something odd with secret-looking text sk-123')).toBe('unavailable');
+    expect(publicReason('')).toBeUndefined();
+    expect(publicReason(undefined)).toBeUndefined();
   });
 });

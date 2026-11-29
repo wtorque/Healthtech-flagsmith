@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "MediSamajh",
-  "short_name": "MediSamajh",
+  "name": "MedVi",
+  "short_name": "MedVi",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -22,7 +22,27 @@ app.disable('x-powered-by');
 // Hosting platforms (Replit, Render, etc.) sit behind one proxy hop.
 app.set('trust proxy', 1);
 
+// Content-Security-Policy: the browser may only load code, styles, fonts and data from where this app
+// expects them. Production only: the Vite dev server needs inline scripts for hot reload.
+// 'wasm-unsafe-eval' is for the self-hosted OCR engine; blob: workers are for PDF reading; Google Fonts and
+// Flagsmith (anonymous flags and event names only) are the only outside hosts.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self' https://edge.api.flagsmith.com https://events.api.flagsmith.com",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 app.use((_req, res, next) => {
+  if (isProd) res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -120,7 +140,10 @@ if (isProd) {
 
 app.use((err: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (res.headersSent) return;
-  res.status(err.status === 413 ? 413 : 500).json({ error: err.status === 413 ? 'REQUEST_TOO_LARGE' : 'SERVICE_UNAVAILABLE' });
+  // Too big -> 413, unreadable JSON or other bad input -> 400, anything unexpected -> a plain 500 with no details.
+  if (err.status === 413) { res.status(413).json({ error: 'REQUEST_TOO_LARGE' }); return; }
+  if (err.status === 400) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
+  res.status(500).json({ error: 'SERVICE_UNAVAILABLE' });
 });
 
 server.listen(port, '0.0.0.0', () => {

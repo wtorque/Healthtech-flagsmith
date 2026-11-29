@@ -148,6 +148,17 @@ async function generate(input: ChatBody, signal: AbortSignal): Promise<ChatRespo
   }, signal);
 }
 
+/** Turns internal failure details (which can quote provider messages) into a few harmless words for the client. */
+export function publicReason(detail: unknown): string | undefined {
+  if (typeof detail !== 'string' || !detail) return undefined;
+  const cats: string[] = [];
+  if (/429|quota/i.test(detail)) cats.push('rate_limited');
+  if (/503|overload|high demand/i.test(detail)) cats.push('overloaded');
+  if (/AbortError|Timeout/i.test(detail)) cats.push('timeout');
+  if (/BAD_|schema|JSON/i.test(detail)) cats.push('bad_output');
+  return cats.length ? cats.join(',') : 'unavailable';
+}
+
 export async function chat(input: ChatBody): Promise<ChatResponse> {
   const safe = prepareChat(input);
   // 1. Red flags are checked on everything the user wrote, before any AI.
@@ -171,7 +182,7 @@ export async function chat(input: ChatBody): Promise<ChatResponse> {
     // After the question limit, a failed AI call still ends with code-only guidance, never a dead end.
     if (reason === 'EXPLANATION_UNAVAILABLE' && questionsAsked(safe) > 0) {
       const detail = (error as { detail?: unknown }).detail;
-      return { ...fallbackGuidance(safe), reason: typeof detail === 'string' ? detail : undefined } as ChatResponse;
+      return { ...fallbackGuidance(safe), reason: publicReason(detail) } as ChatResponse;
     }
     throw error;
   } finally { clearTimeout(timer); inFlight--; }

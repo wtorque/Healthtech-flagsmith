@@ -1,4 +1,4 @@
-# MediSamajh (working name)
+# MedVi
 
 A privacy-first helper that explains medical lab reports and prescriptions in
 simple **English, Hindi and Telugu**, and warns about risky medicine

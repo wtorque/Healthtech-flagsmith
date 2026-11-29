@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { generateCode } from '../lib/ids';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
@@ -70,6 +71,10 @@ router.post('/', authorize('ADMIN', 'RECEPTIONIST'), async (req: AuthRequest, re
       res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
       return;
     }
+    if ((error as { code?: string }).code === 'P2002') {
+      res.status(409).json({ success: false, message: 'A room with this number already exists' });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to create room' });
   }
 });
@@ -110,9 +115,17 @@ router.post('/:id/assign', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), async (
       return;
     }
 
-    // Generate admission ID
-    const count = await prisma.admission.count();
-    const admissionId = `ADM-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+    const room = await prisma.room.findUnique({ where: { id } });
+    if (!room || room.status !== 'AVAILABLE') {
+      res.status(409).json({ success: false, message: room ? `Room is ${room.status.toLowerCase()}, not available` : 'Room not found' });
+      return;
+    }
+    const alreadyAdmitted = await prisma.admission.findFirst({ where: { patientId, dischargedAt: null } });
+    if (alreadyAdmitted) {
+      res.status(409).json({ success: false, message: 'This patient is already admitted. Discharge them first.' });
+      return;
+    }
+    const admissionId = generateCode('ADM');
 
     const admission = await prisma.admission.create({
       data: {

@@ -24,39 +24,39 @@
   --font-mono: var(--app-font-mono);
 }
 
-/* One warm, high-contrast light theme, tuned for older eyes and bright sunlight. */
 :root {
-  --background: 48 33% 97%;
-  --foreground: 160 24% 10%;
-  --border: 50 21% 86%;
+  /* White page with a soft blue wash. One blue for actions. Green/amber/red only where they carry meaning. */
+  --background: 0 0% 100%;
+  --foreground: 222 47% 11%;
+  --border: 214 32% 91%;
   --card: 0 0% 100%;
-  --card-foreground: 165 21% 14%;
-  --card-border: 50 21% 86%;
-  --primary: 168 55% 27%;
-  --primary-foreground: 43 100% 98%;
-  --secondary: 216 48% 94%;
-  --secondary-foreground: 214 63% 33%;
-  --muted: 52 24% 92%;
-  --muted-foreground: 150 8% 32%;
-  --accent: 214 63% 33%;
-  --accent-foreground: 43 100% 98%;
+  --card-foreground: 222 47% 11%;
+  --card-border: 214 32% 91%;
+  --primary: 224 76% 51%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 214 100% 97%;
+  --secondary-foreground: 224 55% 30%;
+  --muted: 214 40% 96%;
+  --muted-foreground: 215 16% 40%;
+  --accent: 224 76% 51%;
+  --accent-foreground: 0 0% 100%;
   --destructive: 4 71% 41%;
-  --destructive-foreground: 43 100% 98%;
-  --input: 46 18% 72%;
-  --ring: 214 63% 33%;
+  --destructive-foreground: 0 0% 100%;
+  --input: 214 25% 80%;
+  --ring: 224 76% 51%;
   --app-font-sans: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
-  --app-font-serif: 'Fraunces', 'Noto Sans Devanagari', 'Noto Sans Telugu', Georgia, serif;
+  --app-font-serif: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
   --app-font-mono: 'JetBrains Mono', 'Noto Sans Devanagari', 'Noto Sans Telugu', monospace;
   color-scheme: light;
 }
 
 @layer base {
   * { @apply border-border; }
-  body { @apply font-sans antialiased bg-background text-foreground; }
+  body { @apply font-sans antialiased bg-background text-foreground; background-image: linear-gradient(180deg, #EEF4FF 0, #FFFFFF 520px); background-repeat: no-repeat; }
 }
 
 html { font-size: 18px; }
-.font-display { font-family: var(--app-font-serif); }
+.font-display { font-family: var(--app-font-sans); letter-spacing: -0.025em; }
 .mask-tag { background:#CFE6DD; color:#14513F; border-radius:4px; padding:0 3px; font-weight:600; }
 .orig-mark { background:#FBE4A8; border-radius:3px; padding:0 2px; }
 @keyframes rise { from { opacity:0; transform: translateY(10px);} to {opacity:1; transform:none;} }

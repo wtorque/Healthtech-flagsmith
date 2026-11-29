@@ -23,6 +23,9 @@ interface QueueItem {
   followUpNotes?: string | null;
   requestedByPatient: boolean;
   recordsShared: boolean;
+  triageBrief?: { described?: string; urgency?: string; tier?: number; specialty?: string; specialtyLabel?: string; questions?: string[] } | null;
+  triageUrgencyTier?: number | null;
+  triageConsentAt?: string | null;
   patient: { id: string; patientId: string; firstName: string; lastName: string; dateOfBirth: string; gender: string };
 }
 
@@ -43,9 +46,81 @@ interface Medicine { id: string; name: string; unit: string }
 const age = (dob: string) => Math.floor((Date.now() - new Date(dob).getTime()) / (365.25 * 86_400_000));
 const toLocalInput = (iso?: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10) : "");
 
+const TIER_LABEL: Record<number, { label: string; color: string; bg: string }> = {
+  1: { label: "Tier 1 · Self-care", color: "var(--status-ok)", bg: "var(--status-ok-tint)" },
+  2: { label: "Tier 2 · Specialist", color: "var(--status-warn)", bg: "var(--status-warn-tint)" },
+  3: { label: "Tier 3 · Emergency", color: "var(--status-critical)", bg: "var(--status-critical-tint)" },
+};
+
+function TierBadge({ tier }: { tier?: number | null }) {
+  if (!tier || !TIER_LABEL[tier]) return null;
+  const t = TIER_LABEL[tier];
+  return <span style={{ fontSize: 11, fontWeight: 700, color: t.color, background: t.bg, padding: "2px 8px", borderRadius: 999 }}>{t.label}</span>;
+}
+
+/** Pre-consultation brief the patient consented to share from the guest symptom check. */
+function TriageBriefCard({ appt }: { appt: QueueItem }) {
+  const b = appt.triageBrief;
+  if (!b) return null;
+  return (
+    <Card>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <ShieldCheck size={16} style={{ color: "var(--status-ok)" }} aria-hidden />
+        <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>Pre-consultation triage brief</span>
+        <TierBadge tier={appt.triageUrgencyTier} />
+      </div>
+      <p style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
+        Shared with consent{appt.triageConsentAt ? ` on ${formatDate(appt.triageConsentAt)} ${formatDate(appt.triageConsentAt, "time")}` : ""}. From an automated symptom check; personal details were masked. Not a diagnosis.
+      </p>
+      <dl style={{ display: "grid", gap: 6, marginTop: 10, fontSize: 13 }}>
+        <div><dt style={{ fontWeight: 600, display: "inline" }}>Patient described: </dt><dd style={{ display: "inline" }}>{b.described}</dd></div>
+        <div><dt style={{ fontWeight: 600, display: "inline" }}>Suggested specialty: </dt><dd style={{ display: "inline" }}>{b.specialtyLabel ?? b.specialty}</dd></div>
+        {b.questions && b.questions.length > 0 && (
+          <div><dt style={{ fontWeight: 600 }}>Questions the patient wants to ask</dt><dd><ul style={{ paddingLeft: 18, marginTop: 2 }}>{b.questions.map((q) => <li key={q}>{q}</li>)}</ul></dd></div>
+        )}
+      </dl>
+    </Card>
+  );
+}
+
+/** Local-model brief (flag doctor_ai_summary, segment pilot_hospitals). A draft for the doctor to verify. */
+function AiSummaryCard({ appt }: { appt: QueueItem }) {
+  const { enabled } = useFeature("doctor_ai_summary");
+  const [state, setState] = useState<{ kind: "idle" | "loading" } | { kind: "done"; bullets: string[]; recordsShared: boolean } | { kind: "error"; message: string }>({ kind: "idle" });
+  if (!enabled) return null;
+  const run = async () => {
+    setState({ kind: "loading" });
+    try {
+      const d = (await clinicalApi.aiSummary(appt.id)).data as { bullets: string[]; recordsShared: boolean };
+      setState({ kind: "done", bullets: d.bullets, recordsShared: d.recordsShared });
+    } catch (e) {
+      setState({ kind: "error", message: e instanceof Error ? e.message : "Summary unavailable" });
+    }
+  };
+  return (
+    <Card>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <Sparkles size={16} style={{ color: "var(--primary)" }} aria-hidden />
+          <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>AI doctor summary</span>
+          <Badge variant="gray">Local model · data stays on server</Badge>
+          <Badge variant="gray">Flagsmith: pilot hospitals</Badge>
+        </div>
+        <Button size="sm" variant="secondary" loading={state.kind === "loading"} onClick={() => void run()}>{state.kind === "done" ? "Regenerate" : "Generate summary"}</Button>
+      </div>
+      {state.kind === "done" && (
+        <>
+          <ol style={{ paddingLeft: 18, marginTop: 10, fontSize: 13, display: "grid", gap: 4 }}>{state.bullets.map((b, i) => <li key={i}>{b}</li>)}</ol>
+          <p style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 8 }}>AI draft from {state.recordsShared ? "the consented record and triage brief" : "the triage brief only (records not shared)"}. Verify before acting.</p>
+        </>
+      )}
+      {state.kind === "error" && <p role="alert" style={{ fontSize: 13, color: "var(--error)", marginTop: 8 }}>{state.message}</p>}
+    </Card>
+  );
+}
+
 function RecordPanel({ appt }: { appt: QueueItem }) {
   const toast = useToast();
-  const { enabled: aiSummary } = useFeature("doctor_ai_summary");
   const [record, setRecord] = useState<PatientRecord | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
 
@@ -100,18 +175,6 @@ function RecordPanel({ appt }: { appt: QueueItem }) {
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      {aiSummary && (
-        <Card>
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <Sparkles size={16} style={{ color: "var(--primary)" }} aria-hidden />
-            <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>AI-generated summary</span>
-            <Badge variant="gray">Not connected</Badge>
-          </div>
-          <p style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 6 }}>
-            The AI summary service is enabled by a feature flag but is not connected in this environment, so no summary is shown. AI output, when available, will always be labelled and must be verified by the treating doctor.
-          </p>
-        </Card>
-      )}
       <Card>
         <h3 style={sectionTitle}>Clinical snapshot <span style={{ fontSize: 12, color: "var(--success)", fontWeight: 500, marginLeft: 6 }}><ShieldCheck size={12} style={{ display: "inline" }} /> shared by patient · access logged</span></h3>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, fontSize: 13, color: "var(--text-secondary)" }}>
@@ -342,6 +405,7 @@ export default function DoctorWorkspacePage() {
               <div key={a.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
                 <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>{a.patient.firstName} {a.patient.lastName}</div>
                 <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Prefers {formatDate(a.scheduledAt)} {formatDate(a.scheduledAt, "time")} · {a.recordsShared ? "records shared" : "records not shared"}</div>
+                {a.triageUrgencyTier ? <div style={{ marginTop: 4 }}><TierBadge tier={a.triageUrgencyTier} /></div> : null}
                 {a.symptoms && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>“{a.symptoms}”</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                   <Button size="sm" onClick={() => decide(a, "ACCEPT")}><Check size={13} /> Accept</Button>
@@ -385,6 +449,8 @@ export default function DoctorWorkspacePage() {
                 {selected.symptoms && <p style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 10 }}>Reason: {selected.symptoms}</p>}
               </Card>
               <Notice>Clinical decisions remain with you. Feature flags in OxicareOS only control which tools appear; they never change clinical data, thresholds or access.</Notice>
+              <TriageBriefCard appt={selected} />
+              <AiSummaryCard key={`ai-${selected.id}`} appt={selected} />
               <RecordPanel key={selected.patient.id} appt={selected} />
               <ConsultationForm key={selected.id} appt={selected} onSaved={load} />
               {selected.status !== "COMPLETED" && <OrdersPanel appt={selected} />}

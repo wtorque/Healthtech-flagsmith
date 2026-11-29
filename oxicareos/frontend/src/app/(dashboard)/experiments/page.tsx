@@ -9,7 +9,95 @@ import { Badge, Button, Card, PageHeader, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { ErrorCard, Notice, sectionTitle } from "@/components/portal/common";
 
-const KEY = "patient_report_access_experiment";
+const EXPERIMENT_KEYS = [
+  { key: "patient_report_access_experiment", label: "Report access (patients)" },
+  { key: "triage_handoff_cta_experiment", label: "Triage booking CTA (guests)" },
+] as const;
+type ExpKey = (typeof EXPERIMENT_KEYS)[number]["key"];
+
+interface Governance {
+  flagsmith: { configured: boolean; mode: string };
+  killSwitches: { ops_ai_paused: boolean };
+  flags: { name: string; enabled: boolean; source: string }[];
+  webhookConfigured: boolean;
+  events: { id: string; action: string; entityId: string | null; createdAt: string; metadata: { scope?: string; before?: { enabled?: boolean; value?: string }; after?: { enabled?: boolean; value?: string }; summary?: string } | null }[];
+}
+
+/** Control-plane status and the Flagsmith change log (webhook → audit log). */
+function GovernancePanel() {
+  const [g, setG] = useState<Governance | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      setG((await experimentApi.governance()).data as Governance);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load governance data.");
+    }
+  }, []);
+  useEffect(() => {
+    void load(); // eslint-disable-line react-hooks/set-state-in-effect -- initial load
+    const id = setInterval(() => void load(), 15_000);
+    return () => clearInterval(id);
+  }, [load]);
+  if (error) return <ErrorCard message={error} onRetry={load} />;
+  if (!g) return <Skeleton height={160} borderRadius={16} />;
+  const fmt = (x?: { enabled?: boolean; value?: string }) => (x ? `${x.enabled === undefined ? "" : x.enabled ? "ON" : "OFF"}${x.value ? ` · ${x.value}` : ""}` : "—");
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+        <Card>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Flagsmith evaluation</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>{!g.flagsmith.configured ? "Not configured" : g.flagsmith.mode === "local" ? "Local evaluation · 0 network calls/request" : "Remote evaluation"}</div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Kill switch ops_ai_paused</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, color: g.killSwitches.ops_ai_paused ? "var(--error)" : "var(--success)" }}>{g.killSwitches.ops_ai_paused ? "AI PAUSED" : "AI running"}</div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Governance webhook</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>{g.webhookConfigured ? "HMAC secret set" : "Not configured"}</div>
+        </Card>
+      </div>
+      <Card>
+        <h3 style={sectionTitle}>Flags (environment, live)</h3>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          {g.flags.map((f) => (
+            <span key={f.name} style={{ fontFamily: "var(--font-mono, monospace)", fontSize: 12, padding: "4px 8px", borderRadius: 8, background: f.enabled ? "rgba(16,185,129,0.12)" : "var(--surface-2)", color: "var(--text-primary)" }}>
+              {f.enabled ? "●" : "○"} {f.name}
+            </span>
+          ))}
+        </div>
+      </Card>
+      <Card padding="0">
+        <div style={{ padding: "16px 20px 0" }}>
+          <h3 style={sectionTitle}>Feature governance audit log</h3>
+          <p style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Every change made in the Flagsmith dashboard arrives through an HMAC-verified webhook. Who made the change is not stored.</p>
+        </div>
+        {g.events.length === 0 ? (
+          <p style={{ padding: 20, fontSize: 13, color: "var(--text-secondary)" }}>No changes received yet.</p>
+        ) : (
+          <div className="table-wrapper">
+            <table className="table">
+              <thead><tr><th>Time</th><th>Flag</th><th>Change</th><th>Scope</th><th>Event</th></tr></thead>
+              <tbody>
+                {g.events.map((e) => (
+                  <tr key={e.id}>
+                    <td style={{ fontVariantNumeric: "tabular-nums" }}>{formatDate(e.createdAt)} {formatDate(e.createdAt, "time")}</td>
+                    <td><code>{e.entityId ?? "—"}</code></td>
+                    <td>{e.metadata?.summary ?? `${fmt(e.metadata?.before)} → ${fmt(e.metadata?.after)}`}</td>
+                    <td>{e.metadata?.scope ?? "—"}</td>
+                    <td><code>{e.action}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
 const BAR = "#3B82F6"; // single series; validated against the dark surface
 
 type V = "A" | "B";
@@ -44,6 +132,21 @@ function StatusPill({ status }: { status: Results["status"] }) {
 }
 
 export default function ExperimentsPage() {
+  const [tab, setTab] = useState<ExpKey | "governance">("patient_report_access_experiment");
+  return (
+    <div className="animate-fadeIn" style={{ display: "grid", gap: 20 }}>
+      <div role="tablist" aria-label="Experiments and governance" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {EXPERIMENT_KEYS.map((e) => (
+          <button key={e.key} role="tab" aria-selected={tab === e.key} onClick={() => setTab(e.key)} className={`btn btn-sm ${tab === e.key ? "btn-primary" : "btn-secondary"}`}>{e.label}</button>
+        ))}
+        <button role="tab" aria-selected={tab === "governance"} onClick={() => setTab("governance")} className={`btn btn-sm ${tab === "governance" ? "btn-primary" : "btn-secondary"}`}>Flagsmith governance</button>
+      </div>
+      {tab === "governance" ? <><PageHeader title="Flagsmith governance" subtitle="Control-plane status, live flags and the audit trail of every flag change." /><GovernancePanel /></> : <ExperimentResults key={tab} expKey={tab} />}
+    </div>
+  );
+}
+
+function ExperimentResults({ expKey: KEY }: { expKey: ExpKey }) {
   const toast = useToast();
   const [population, setPopulation] = useState<"real" | "synthetic">("real");
   const [data, setData] = useState<Results | null>(null);
@@ -59,7 +162,7 @@ export default function ExperimentsPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load experiment results.");
     }
-  }, [population]);
+  }, [population, KEY]);
   useEffect(() => {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- load on population change
   }, [load]);
@@ -78,16 +181,19 @@ export default function ExperimentsPage() {
     label: r.variants[v].exposed ? `${pct(r.variants[v].conversionRate)} (${r.variants[v].converted}/${r.variants[v].exposed})` : "no exposures",
   }));
 
+  const isReport = KEY === "patient_report_access_experiment";
   const rows: { label: string; a: string; b: string; hint?: string }[] = [
     { label: "Assigned users", a: String(A.assigned), b: String(B.assigned), hint: "Flagsmith bucketed and stored" },
-    { label: "Exposed users", a: String(A.exposed), b: String(B.exposed), hint: "Report UI actually rendered on screen" },
-    { label: "Completed a report access", a: String(A.converted), b: String(B.converted), hint: "Server-observed, after exposure" },
+    { label: isReport ? "Exposed users" : "Exposed guests", a: String(A.exposed), b: String(B.exposed), hint: isReport ? "Report UI actually rendered on screen" : "Booking button actually rendered on screen" },
+    { label: isReport ? "Completed a report access" : "Booked with consent", a: String(A.converted), b: String(B.converted), hint: "Server-observed, after exposure" },
     { label: "Completion rate (primary)", a: pct(A.conversionRate), b: pct(B.conversionRate) },
-    { label: "Median time to access", a: secs(A.medianTimeToAccessMs), b: secs(B.medianTimeToAccessMs), hint: "First exposure → first completed access" },
+    { label: isReport ? "Median time to access" : "Median time to booking", a: secs(A.medianTimeToAccessMs), b: secs(B.medianTimeToAccessMs), hint: isReport ? "First exposure → first completed access" : "CTA shown → booking confirmed" },
     { label: "75th percentile time", a: secs(A.p75TimeToAccessMs), b: secs(B.p75TimeToAccessMs) },
-    { label: "Users with a failed access", a: `${A.subjectsWithFailure} (${pct(A.failureRate)})`, b: `${B.subjectsWithFailure} (${pct(B.failureRate)})` },
-    { label: "Access attempts started", a: String(A.accessStartedEvents), b: String(B.accessStartedEvents) },
-    { label: "Users who searched", a: String(A.searchUsers), b: String(B.searchUsers), hint: "Search exists in B only" },
+    ...(isReport ? [
+      { label: "Users with a failed access", a: `${A.subjectsWithFailure} (${pct(A.failureRate)})`, b: `${B.subjectsWithFailure} (${pct(B.failureRate)})` },
+      { label: "Access attempts started", a: String(A.accessStartedEvents), b: String(B.accessStartedEvents) },
+    ] : []),
+    ...(KEY === "patient_report_access_experiment" ? [{ label: "Users who searched", a: String(A.searchUsers), b: String(B.searchUsers), hint: "Search exists in B only" }] : []),
   ];
 
   return (

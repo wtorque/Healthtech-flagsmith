@@ -7,6 +7,19 @@ English medical terms.
 
 > Not a medical device and not medical advice. It explains; it never diagnoses.
 
+**What is in it**
+
+| Feature | What it does |
+|---|---|
+| Report explainer | Photo or PDF of a lab report or prescription, explained simply; personal details hidden first. |
+| Medicine check | Brand names (about 2.5 lakh Indian products) matched to ingredients; risky pairs flagged from a local file, never by the AI. |
+| Summary for my doctor | One-page PDF of the explanation, without personal details. |
+| Compare two reports | Better, same or worse, test by test. Plain arithmetic in the browser. (flag `release_report_compare`) |
+| Symptom guide | Chat that asks a few questions, then says how urgent it is and which doctor to see. Emergency and self-harm wording goes straight to 112 / Tele-MANAS. (flag `release_symptom_chat`) |
+| Talk to the doctor | Patient and doctor type in their own language and read the translation; save as PDF; auto-deletes. (flag `release_doctor_interpreter`) |
+
+Everything runs on Flagsmith feature flags and one A/B experiment (see below).
+
 ## How it works
 
 1. **Upload**: photo or text PDF of a report or prescription (or a built-in sample).
@@ -121,11 +134,18 @@ src/            browser app (React + Tailwind)
   lib/medicine-safety.ts  brand matching and interaction checks
   lib/read-file.ts        OCR and PDF text extraction
   lib/i18n.ts             all UI text in English, Hindi, Telugu
-  pages/home.tsx          the 4-step screen
-server/         Express server: /api/explain, /data, static files
-  explain.ts              LLM call, validation, cache
-  demo.ts                 offline demo explanations
-shared/schema.ts  request/response contract (zod)
+  pages/home.tsx          home and the 4-step report flow
+  pages/chat.tsx          symptom guide (#chat)
+  pages/translator.tsx    doctor-patient translator (#translator)
+  pages/compare.tsx       compare two reports (#compare)
+server/         Express server: /api/explain, /api/chat, /api/translate, /data, static files
+  explain.ts              LLM call, validation, cache, model fallback
+  chat.ts                 symptom guide: safety checks around the model
+  translate.ts            translation only, with a number check
+  demo.ts, chat-demo.ts   offline demo answers
+shared/         contracts (zod) and the safety rules in code
+  schema.ts, chat.ts, translate.ts
+  safety.ts               emergency wording, urgency floor, medicine gate
 data/           medicine reference files (see data/README.md)
 tests/          unit tests (vitest)
 ```
@@ -138,3 +158,14 @@ tests/          unit tests (vitest)
 - OCR reads English print only; handwriting and Hindi/Telugu print are not supported yet.
 - Hindi and Telugu text has not yet been reviewed by native speakers.
 - Masking is rule-based and can miss details; users are asked to check it.
+- **The A/B experiment numbers in the Flagsmith dashboard come from simulated visitors** (`npm run simulate`), made to
+  test the pipeline. They are not evidence about real users.
+- The symptom guide's emergency keyword lists (English, Hindi, Telugu) need review by native speakers and a doctor.
+  It never diagnoses; the only medicine information it can show is code-gated and has no dose.
+- AI answers depend on the Gemini free tier. When a quota or capacity error happens the symptom guide falls back to fixed,
+  code-decided advice (urgency, doctor type) and the translator shows an error.
+- Not built: hospital dashboard (the `release_hospital_dashboard` flag is reserved), audio recording and voice input in the
+  translator, online doctor consultation.
+- Cost protection is basic: rate limits are per visitor and per server instance, and the `ops_ai_paused` switch stops the
+  browser from calling the AI but not someone calling the API directly. A real launch needs sign-in and server-side limits.
+- The fonts come from Google Fonts, so Google sees the visitor's IP address. Self-host them for full privacy.

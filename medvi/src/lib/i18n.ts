@@ -102,6 +102,13 @@ const en = {
     'We count anonymous button taps (no report text, no names) to improve the app.',
   ],
   footer: 'Prototype, not medical advice.',
+  bookDoctor: 'Book Nearest Doctor on OxiCareOS',
+  medicineCheck: {
+    title: 'Medicine safety check',
+    hint: 'Checked on this device from a small reference list. It is not a complete check.',
+    label: 'Medicine names, one per line',
+    unrecognised: 'Not found in our list, so not checked:',
+  },
   errors: {
     PDF_NO_TEXT: 'This PDF has no readable text. Please upload a photo of the report instead.',
     PDF_TOO_LONG: 'This PDF is too long (more than 5 pages). Please upload a photo of the main page.',
@@ -359,6 +366,13 @@ const hi: Dict = {
     'हम ऐप सुधारने के लिए बटन दबने की गिनती (बिना नाम, बिना रिपोर्ट के टेक्स्ट) करते हैं।',
   ],
   footer: 'प्रोटोटाइप, चिकित्सा सलाह नहीं।',
+  bookDoctor: 'OxiCareOS पर सबसे नज़दीकी डॉक्टर बुक करें',
+  medicineCheck: {
+    title: 'दवा सुरक्षा जाँच',
+    hint: 'यह जाँच इसी फ़ोन पर एक छोटी सूची से होती है। यह पूरी जाँच नहीं है।',
+    label: 'दवाओं के नाम, हर लाइन में एक',
+    unrecognised: 'हमारी सूची में नहीं मिली, इसलिए जाँच नहीं हुई:',
+  },
   errors: {
     PDF_NO_TEXT: 'इस PDF में पढ़ने लायक टेक्स्ट नहीं है। कृपया रिपोर्ट की फ़ोटो डालें।',
     PDF_TOO_LONG: 'यह PDF बहुत लंबी है (5 पेज से ज़्यादा)। कृपया मुख्य पेज की फ़ोटो डालें।',
@@ -614,6 +628,13 @@ const te: Dict = {
     'యాప్‌ను మెరుగుపరచడానికి బటన్ నొక్కుల సంఖ్యను (పేర్లు లేవు, రిపోర్ట్ టెక్స్ట్ లేదు) లెక్కిస్తాము.',
   ],
   footer: 'ప్రోటోటైప్, వైద్య సలహా కాదు.',
+  bookDoctor: 'OxiCareOSలో దగ్గరి డాక్టర్‌ను బుక్ చేయండి',
+  medicineCheck: {
+    title: 'మందుల భద్రత తనిఖీ',
+    hint: 'ఈ తనిఖీ ఈ ఫోన్‌లోనే ఒక చిన్న జాబితాతో జరుగుతుంది. ఇది పూర్తి తనిఖీ కాదు.',
+    label: 'మందుల పేర్లు, ఒక్కో లైన్‌లో ఒకటి',
+    unrecognised: 'మా జాబితాలో లేవు, కాబట్టి తనిఖీ చేయలేదు:',
+  },
   errors: {
     PDF_NO_TEXT: 'ఈ PDFలో చదవగలిగే టెక్స్ట్ లేదు. దయచేసి రిపోర్ట్ ఫోటో ఇవ్వండి.',
     PDF_TOO_LONG: 'ఈ PDF చాలా పెద్దది (5 పేజీల కంటే ఎక్కువ). దయచేసి ముఖ్యమైన పేజీ ఫోటో ఇవ్వండి.',

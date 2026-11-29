@@ -14,6 +14,8 @@ import { APP_NAME } from '@/lib/brand';
 import { useFlags, useFlagsmith, useExperiment } from '@flagsmith/flagsmith/react';
 import { FLAG, LAYOUT, EVENT } from '@/lib/flags';
 import { setPendingChat } from '@/lib/chat-handoff';
+import { BookDoctorButton } from '@/components/book-doctor-button';
+import { isEmbedded } from '@/hooks/useOxiCareBridge';
 
 type Reference = Awaited<ReturnType<typeof loadReference>>;
 type Step = 0 | 1 | 2 | 3;
@@ -86,6 +88,7 @@ function errorKeyFor(e: unknown, timedOut: boolean): ErrorKey {
     case 'TIMEOUT': return 'timeout';
     case 'BUSY': case 'RATE_LIMITED': return 'busy';
     case 'AI_NOT_CONFIGURED': return 'notConfigured';
+    case 'AI_PAUSED': return 'aiPaused';
     default: return 'generic';
   }
 }
@@ -246,7 +249,7 @@ export default function Home() {
     <div className="relative z-10 min-h-[100dvh]">
       <header className="sticky top-0 z-20 bg-background/80 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <div className="flex items-center gap-2.5">
+          <div className={`flex items-center gap-2.5 ${isEmbedded() ? 'invisible' : ''}`}>
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_8px_20px_-8px_rgba(37,88,216,.7)]"><ShieldCheck className="h-6 w-6" /></span>
             <div className="font-display text-[1.5rem] font-bold leading-none" data-testid="text-brand">{APP_NAME}</div>
           </div>
@@ -530,6 +533,8 @@ export default function Home() {
 
             <SafetySection t={t} lang={lang} refState={refState} refIsEmpty={refIsEmpty} medicines={medicines} interactions={interactions} explanations={pending ? [] : result?.interaction_explanations ?? []} />
 
+            {!pending && <BookDoctorButton label={t.bookDoctor} urgency={result ? ({ green: 'tier1', yellow: 'tier2', red: 'tier3' } as const)[result.urgency.level] : 'tier2'} />}
+
             {result && !pending && (
               <div className={`${card} p-5 md:p-6`}>
                 <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary"><HelpCircle className="h-5 w-5" />{t.questions}</h3>
@@ -591,7 +596,7 @@ function UrgencyCard({ level, title, label, reason }: { level: 'green' | 'yellow
 
 type Dict = (typeof dictionaries)['en'];
 
-function SafetySection({ t, lang, refState, refIsEmpty, medicines, interactions, explanations }: {
+export function SafetySection({ t, lang, refState, refIsEmpty, medicines, interactions, explanations }: {
   lang: Lang;
   t: Dict; refState: 'loading' | 'ok' | 'failed'; refIsEmpty: boolean; medicines: Medicine[];
   interactions: LocalInteraction[]; explanations: ExplainResponse['interaction_explanations'];

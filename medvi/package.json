@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@flagsmith/flagsmith": "^12.6.0",
+    "@flagsmith/nodejs": "^9.5.0",
     "@google/genai": "^3.6.1",
     "express": "^5.3.0",
     "zod": "^4.6.7"

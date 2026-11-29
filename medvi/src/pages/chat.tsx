@@ -8,6 +8,8 @@ import { protectText } from '@/lib/privacy';
 import { ApiError, sendChat } from '@/lib/api';
 import { FLAG, EVENT } from '@/lib/flags';
 import { takePendingChat } from '@/lib/chat-handoff';
+import { BookDoctorButton } from '@/components/book-doctor-button';
+import { isEmbedded } from '@/hooks/useOxiCareBridge';
 import { APP_NAME } from '@/lib/brand';
 
 const card = 'rounded-3xl border border-border bg-card shadow-[0_24px_60px_-36px_rgba(37,88,216,.45)]';
@@ -43,6 +45,7 @@ function errorKeyFor(e: unknown): ErrorKey {
     case 'TIMEOUT': return 'timeout';
     case 'BUSY': case 'RATE_LIMITED': return 'busy';
     case 'AI_NOT_CONFIGURED': return 'notConfigured';
+    case 'AI_PAUSED': return 'aiPaused';
     default: return 'generic';
   }
 }
@@ -142,6 +145,8 @@ export default function ChatPage() {
       } else setGuidance(res);
     } catch (e) {
       if (id !== reqId.current || ctrl.signal.aborted) return;
+      // Paused on the server before this browser saw the flag: give the code-only advice.
+      if (e instanceof ApiError && e.code === 'AI_PAUSED') { setGuidance(codeOnlyGuidance(profile, next)); return; }
       setError(errorKeyFor(e)); setMessages(previous); setDraft(lastUserText(next)); // keep their words so they can try again
     } finally { if (id === reqId.current) setBusy(false); }
   };
@@ -149,7 +154,7 @@ export default function ChatPage() {
   const header = (
     <header className="sticky top-0 z-20 bg-background/80 backdrop-blur print:hidden">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
-        <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
+        <a href="#" className={`flex items-center gap-2.5 ${isEmbedded() ? 'invisible' : ''}`} data-testid="link-home">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_8px_20px_-8px_rgba(37,88,216,.7)]"><ShieldCheck className="h-6 w-6" /></span>
             <div className="font-display text-[1.5rem] font-bold leading-none">{APP_NAME}</div>
         </a>
@@ -313,6 +318,7 @@ export default function ChatPage() {
 
             {redFlag && <RedFlagCard flag={redFlag} c={c} onContinue={() => setRedFlag(null)} onReset={reset} />}
             {guidance && <GuidanceCard g={guidance} c={c} t={t} paused={aiPaused} medicine={shownMedicine} />}
+            {guidance && <BookDoctorButton label={t.bookDoctor} urgency={guidance.urgency === 'emergency' ? 'tier3' : guidance.urgency === 'home_watch' ? 'tier1' : 'tier2'} />}
             {guidance && medicineNeedsInfo && (
               <div className="rounded-3xl border border-border bg-secondary p-5" data-testid="medicine-needs-info">
                 <div className={kicker}>{c.medTitle}</div>

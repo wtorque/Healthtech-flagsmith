@@ -62,4 +62,4 @@ export type ExplainResponse = z.infer<typeof ExplainResponse>;
 
 export type ApiErrorCode =
   | 'INVALID_REQUEST' | 'BUSY' | 'RATE_LIMITED' | 'TIMEOUT'
-  | 'AI_NOT_CONFIGURED' | 'EXPLANATION_UNAVAILABLE' | 'REQUEST_TOO_LARGE';
+  | 'AI_NOT_CONFIGURED' | 'AI_PAUSED' | 'EXPLANATION_UNAVAILABLE' | 'REQUEST_TOO_LARGE';

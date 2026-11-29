@@ -1,4 +1,5 @@
 // One server for everything: the web app, /data reference files and /api/explain.
+import './env';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -11,6 +12,10 @@ import { TranslateBody } from '../shared/translate';
 import { translate } from './translate';
 import { explain, MODELS, providerName } from './explain';
 import { rateLimit } from './rate-limit';
+import { createKillSwitch, flagsmithPausedCheck } from './kill-switch';
+import { frameAncestors } from './framing';
+import { detectRedFlag } from '../shared/safety';
+import { protectText } from '../src/lib/privacy';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.PORT) || 5000;
@@ -38,14 +43,14 @@ const CSP = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  frameAncestors(),
 ].join('; ');
 
 app.use((_req, res, next) => {
-  if (isProd) res.setHeader('Content-Security-Policy', CSP);
+  // Framing is limited in development too; the full policy would break Vite's hot reload there.
+  res.setHeader('Content-Security-Policy', isProd ? CSP : frameAncestors());
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   next();
 });
@@ -55,11 +60,20 @@ app.use((_req, res, next) => {
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 app.use(express.json({ limit: '100kb' }));
 
+const guardAiKillSwitch = createKillSwitch(flagsmithPausedCheck());
+// Emergency wording is answered by code, never by the AI, so it is not held back by the kill switch.
+const isEmergencyChat = (req: express.Request) => {
+  const parsed = ChatBody.safeParse(req.body);
+  if (!parsed.success) return false;
+  const said = parsed.data.messages.filter((m) => m.role === 'user').map((m) => protectText(m.text).maskedText).join('\n');
+  return Boolean(detectRedFlag(said));
+};
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', ai: providerName() });
 });
 
-app.post('/api/explain', rateLimit({ windowMs: 10 * 60 * 1000, max: 30 }), async (req, res): Promise<void> => {
+app.post('/api/explain', rateLimit({ windowMs: 10 * 60 * 1000, max: 30 }), guardAiKillSwitch(), async (req, res): Promise<void> => {
   const parsed = ExplainBody.safeParse(req.body);
   req.body = undefined;
   if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
@@ -73,7 +87,7 @@ app.post('/api/explain', rateLimit({ windowMs: 10 * 60 * 1000, max: 30 }), async
     res.status(status[reason] ?? 503).json({ error: reason in status ? reason : 'EXPLANATION_UNAVAILABLE' });
   }
 });
-app.post('/api/chat', rateLimit({ windowMs: 10 * 60 * 1000, max: 60 }), async (req, res): Promise<void> => {
+app.post('/api/chat', rateLimit({ windowMs: 10 * 60 * 1000, max: 60 }), guardAiKillSwitch(isEmergencyChat), async (req, res): Promise<void> => {
   const parsed = ChatBody.safeParse(req.body);
   req.body = undefined;
   if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }
@@ -85,7 +99,7 @@ app.post('/api/chat', rateLimit({ windowMs: 10 * 60 * 1000, max: 60 }), async (r
     res.status(status[reason] ?? 503).json({ error: reason in status ? reason : 'EXPLANATION_UNAVAILABLE' });
   }
 });
-app.post('/api/translate', rateLimit({ windowMs: 10 * 60 * 1000, max: 80 }), async (req, res): Promise<void> => {
+app.post('/api/translate', rateLimit({ windowMs: 10 * 60 * 1000, max: 80 }), guardAiKillSwitch(), async (req, res): Promise<void> => {
   const parsed = TranslateBody.safeParse(req.body);
   req.body = undefined;
   if (!parsed.success) { res.status(400).json({ error: 'INVALID_REQUEST' }); return; }

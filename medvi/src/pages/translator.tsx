@@ -34,6 +34,7 @@ function errorKeyFor(e: unknown): ErrorKey {
     case 'TIMEOUT': return 'timeout';
     case 'BUSY': case 'RATE_LIMITED': return 'busy';
     case 'AI_NOT_CONFIGURED': return 'notConfigured';
+    case 'AI_PAUSED': return 'aiPaused';
     default: return 'generic';
   }
 }

@@ -24,28 +24,29 @@
   --font-mono: var(--app-font-mono);
 }
 
-/* One warm, high-contrast light theme, tuned for older eyes and bright sunlight. */
 :root {
-  --background: 48 33% 97%;
-  --foreground: 160 24% 10%;
-  --border: 50 21% 86%;
+  /* White is the base. Ink (near black) is the one action colour. No blue anywhere.
+     Green, amber and red appear only where they carry meaning (normal, caution, danger). */
+  --background: 0 0% 100%;
+  --foreground: 0 0% 9%;
+  --border: 0 0% 90%;
   --card: 0 0% 100%;
-  --card-foreground: 165 21% 14%;
-  --card-border: 50 21% 86%;
-  --primary: 168 55% 27%;
-  --primary-foreground: 43 100% 98%;
-  --secondary: 216 48% 94%;
-  --secondary-foreground: 214 63% 33%;
-  --muted: 52 24% 92%;
-  --muted-foreground: 150 8% 32%;
-  --accent: 214 63% 33%;
-  --accent-foreground: 43 100% 98%;
+  --card-foreground: 0 0% 9%;
+  --card-border: 0 0% 90%;
+  --primary: 0 0% 9%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 96%;
+  --secondary-foreground: 0 0% 12%;
+  --muted: 0 0% 96%;
+  --muted-foreground: 0 0% 38%;
+  --accent: 0 0% 9%;
+  --accent-foreground: 0 0% 100%;
   --destructive: 4 71% 41%;
-  --destructive-foreground: 43 100% 98%;
-  --input: 46 18% 72%;
-  --ring: 214 63% 33%;
+  --destructive-foreground: 0 0% 100%;
+  --input: 0 0% 78%;
+  --ring: 0 0% 9%;
   --app-font-sans: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
-  --app-font-serif: 'Fraunces', 'Noto Sans Devanagari', 'Noto Sans Telugu', Georgia, serif;
+  --app-font-serif: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
   --app-font-mono: 'JetBrains Mono', 'Noto Sans Devanagari', 'Noto Sans Telugu', monospace;
   color-scheme: light;
 }
@@ -56,9 +57,9 @@
 }
 
 html { font-size: 18px; }
-.font-display { font-family: var(--app-font-serif); }
-.mask-tag { background:#CFE6DD; color:#14513F; border-radius:4px; padding:0 3px; font-weight:600; }
-.orig-mark { background:#FBE4A8; border-radius:3px; padding:0 2px; }
+.font-display { font-family: var(--app-font-sans); letter-spacing: -0.02em; }
+.mask-tag { background:#171717; color:#fff; border-radius:4px; padding:0 4px; font-weight:600; }
+.orig-mark { background:#FDE68A; border-radius:3px; padding:0 2px; }
 @keyframes rise { from { opacity:0; transform: translateY(10px);} to {opacity:1; transform:none;} }
 .rise { animation: rise .45s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } }

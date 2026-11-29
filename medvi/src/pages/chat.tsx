@@ -10,11 +10,11 @@ import { FLAG, EVENT } from '@/lib/flags';
 import { takePendingChat } from '@/lib/chat-handoff';
 import { APP_NAME } from '@/lib/brand';
 
-const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
+const card = 'rounded-2xl border border-border bg-card';
 const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
-const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-2 border-foreground bg-transparent px-5 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
+const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-foreground bg-transparent px-5 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
 const btnCall = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-[#9B1C14] px-7 text-lg font-bold text-white transition-transform active:scale-[.98] hover:brightness-110';
-const kicker = 'font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary';
+const kicker = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 
 type Guidance = Extract<ChatResponse, { kind: 'guidance' }>;
 type Step = 'conditions' | 'age' | 'pregnant' | 'done';
@@ -27,11 +27,9 @@ const MAPS_QUERY: Record<DoctorType, string> = {
   cardiologist: 'cardiologist', gastro: 'gastroenterologist', neurologist: 'neurologist',
 };
 
-const URGENCY_STYLE: Record<Urgency, string> = {
-  emergency: 'border-[#9B1C14] bg-[#FBE0DE] text-[#5E110C]',
-  doctor_now: 'border-[#C2561A] bg-[#FDE8D8] text-[#6B2A08]',
-  doctor_soon: 'border-[#E9C27A] bg-[#FFF1D6] text-[#7A4E00]',
-  home_watch: 'border-[#9CC9B0] bg-[#E2F1E6] text-[#14513F]',
+// Colour only says how urgent it is: red now, orange today, amber soon, green can wait.
+const URGENCY_BAR: Record<Urgency, string> = {
+  emergency: '#B91C1C', doctor_now: '#C2410C', doctor_soon: '#B45309', home_watch: '#15803D',
 };
 
 const lastUserText = (m: ChatMessage[]) => [...m].reverse().find((x) => x.role === 'user')?.text ?? '';
@@ -147,16 +145,15 @@ export default function ChatPage() {
   };
 
   const header = (
-    <header className="sticky top-0 z-20 bg-background/90 backdrop-blur print:hidden">
+    <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur print:hidden">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
         <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
-          <ShieldCheck className="h-8 w-8 text-primary" />
-          <div className="font-display text-[1.7rem] font-semibold leading-none">{APP_NAME}</div>
+          <div className="text-base font-bold tracking-tight sm:text-xl">{APP_NAME}</div>
         </a>
-        <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 rounded-full bg-muted p-1">
+        <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 sm:gap-1">
           {(['en', 'hi', 'te'] as Lang[]).map((l) => (
             <button key={l} role="radio" aria-checked={lang === l} onClick={() => setLang(l)} data-testid={`button-lang-${l}`}
-              className={`min-h-11 rounded-full px-4 text-base font-semibold ${lang === l ? 'bg-foreground text-background' : 'text-foreground hover:bg-card'}`}>
+              className={`min-h-11 rounded-full px-2 text-[15px] font-semibold sm:px-3.5 sm:text-base ${lang === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
               {dictionaries[l].langName}
             </button>
           ))}
@@ -202,7 +199,7 @@ export default function ChatPage() {
       {header}
       <main className="mx-auto max-w-5xl px-4 pb-40 pt-4 md:px-8 print:hidden">
         <a href="#" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary"><ArrowLeft className="h-5 w-5" />{c.home}</a>
-        <h1 className="mt-2 font-display text-[2.2rem] font-semibold leading-tight tracking-tight md:text-5xl">{c.title}</h1>
+        <h1 className="mt-2 font-display text-[2.2rem] font-bold leading-tight md:text-5xl">{c.title}</h1>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
         {/* Side box: tell us about long-term conditions first (optional). Above the chat on phones, beside it on wide screens. */}
@@ -242,7 +239,7 @@ export default function ChatPage() {
           )}
             {messages.map((m, i) => (
               <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[88%] rounded-3xl px-4 py-3 text-lg ${m.role === 'user' ? 'bg-primary text-primary-foreground' : `${card} text-foreground`}`}
+                <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-lg ${m.role === 'user' ? 'bg-primary text-primary-foreground' : `${card} text-foreground`}`}
                   data-testid={m.role === 'user' ? 'bubble-user' : 'bubble-bot'}>
                   <div className="mb-0.5 text-xs font-semibold opacity-70">{m.role === 'user' ? c.you : c.guide}</div>
                   {m.text}
@@ -314,7 +311,7 @@ export default function ChatPage() {
             {redFlag && <RedFlagCard flag={redFlag} c={c} onContinue={() => setRedFlag(null)} onReset={reset} />}
             {guidance && <GuidanceCard g={guidance} c={c} t={t} paused={aiPaused} medicine={shownMedicine} />}
             {guidance && medicineNeedsInfo && (
-              <div className="rounded-3xl border border-[#CCD8EA] bg-[#E4ECF8] p-5" data-testid="medicine-needs-info">
+              <div className="rounded-2xl border border-border bg-secondary p-5" data-testid="medicine-needs-info">
                 <div className={kicker}>{c.medTitle}</div>
                 <p className="mt-2 text-lg">{c.medNeedInfo}</p>
                 <button className={`${btnSecondary} mt-3`} onClick={() => { setPanelOpen(true); document.querySelector('[data-testid=conditions-panel]')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }} data-testid="medicine-needs-info-btn">{c.medNeedInfoBtn}</button>
@@ -335,7 +332,7 @@ export default function ChatPage() {
       {typing && (
         <form className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-4 py-3 backdrop-blur md:px-8 print:hidden"
           onSubmit={(e) => { e.preventDefault(); send(draft); }} data-testid="chat-form">
-          <div className="mx-auto max-w-5xl lg:pr-[22rem]"><div className="flex items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-10px_rgba(20,32,27,.35)]">
+          <div className="mx-auto max-w-5xl lg:pr-[22rem]"><div className="flex items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-sm">
             <label htmlFor="chat-input" className="sr-only">{c.describe}</label>
             <input id="chat-input" data-testid="chat-input" value={draft} maxLength={500} autoComplete="off" placeholder={c.placeholder}
               onChange={(e) => setDraft(e.target.value)}
@@ -378,7 +375,7 @@ function codeOnlyGuidance(p: Profile, messages: ChatMessage[]): Guidance {
 function RedFlagCard({ flag, c, onContinue, onReset }: { flag: RedFlag; c: (typeof dictionaries)['en']['chat']; onContinue: () => void; onReset: () => void }) {
   const mental = flag.kind === 'mental';
   return (
-    <div role="alert" className="space-y-4 rounded-3xl border-2 border-[#9B1C14] bg-[#FBE0DE] p-5 text-[#5E110C]" data-testid="redflag-card" data-kind={flag.kind} data-id={flag.id}>
+    <div role="alert" className="space-y-4 rounded-2xl border-2 border-[#9B1C14] bg-[#FBE0DE] p-5 text-[#5E110C]" data-testid="redflag-card" data-kind={flag.kind} data-id={flag.id}>
       <h2 className="font-display text-3xl font-semibold">{mental ? c.mentalTitle : c.emergencyTitle}</h2>
       <p className="text-lg">{mental ? c.mentalText : c.emergencyText}</p>
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -398,9 +395,9 @@ function GuidanceCard({ g, c, t, paused, medicine }: { g: Guidance; c: (typeof d
   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(MAPS_QUERY[g.doctor] + ' near me')}`;
   return (
     <div className="space-y-4" data-testid="guidance" data-urgency={g.urgency} data-medicine={medicine ?? ''} data-fallback={g.fallback ? 'yes' : 'no'}>
-      <div className={`rounded-3xl border-2 p-5 ${URGENCY_STYLE[g.urgency]}`}>
-        <div className="font-mono text-xs font-semibold uppercase tracking-[0.1em]">{t.urgency}</div>
-        <div className="mt-1 font-display text-3xl font-semibold leading-tight">{u.title}</div>
+      <div className="rounded-2xl border border-border border-l-[6px] p-5" style={{ borderLeftColor: URGENCY_BAR[g.urgency] }}>
+        <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.urgency}</div>
+        <div className="mt-1 font-display text-3xl font-bold leading-tight">{u.title}</div>
         <p className="mt-2 text-lg">{u.text}</p>
         {g.urgency === 'emergency' && <a href={`tel:${HELPLINE.emergency}`} className={`${btnCall} mt-3`}><Phone className="h-6 w-6" />{c.call(HELPLINE.emergency)}</a>}
       </div>
@@ -441,7 +438,7 @@ function GuidanceCard({ g, c, t, paused, medicine }: { g: Guidance; c: (typeof d
       )}
 
       {medicine && (
-        <div className="rounded-3xl border border-[#CCD8EA] bg-[#E4ECF8] p-5" data-testid="guidance-medicine">
+        <div className="rounded-2xl border border-border bg-secondary p-5" data-testid="guidance-medicine">
           <div className={kicker}>{c.medTitle}</div>
           <p className="mt-2 text-lg">{c.med[medicine]}</p>
         </div>

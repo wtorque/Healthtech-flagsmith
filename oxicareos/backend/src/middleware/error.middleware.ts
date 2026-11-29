@@ -12,6 +12,12 @@ export const errorHandler = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _next: NextFunction
 ): void => {
+  // Malformed or oversized JSON: the parser's message can contain part of the body. Never log or echo it.
+  const type = (err as { type?: string }).type;
+  if (type === 'entity.parse.failed' || type === 'entity.too.large') {
+    res.status(type === 'entity.too.large' ? 413 : 400).json({ success: false, message: type === 'entity.too.large' ? 'Request too large' : 'Invalid JSON' });
+    return;
+  }
   const statusCode = err.statusCode || 500;
   const message = err.message || 'Internal Server Error';
 

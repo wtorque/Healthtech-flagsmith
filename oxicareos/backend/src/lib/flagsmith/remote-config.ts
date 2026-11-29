@@ -23,7 +23,7 @@ export const HospitalRankingWeights = z.object({
 export type HospitalRankingWeights = z.infer<typeof HospitalRankingWeights>;
 export const DEFAULT_RANKING_WEIGHTS: HospitalRankingWeights = { specialty: 0.45, distance: 0.35, slot: 0.2, radius_km: 20 };
 
-function parse<T>(flag: EvaluatedFlag | undefined, schema: z.ZodType<T>, fallback: T): { value: T; source: 'FLAGSMITH' | 'DEFAULT' } {
+function parse<T>(flag: EvaluatedFlag | undefined, schema: z.ZodType<T, z.ZodTypeDef, unknown>, fallback: T): { value: T; source: 'FLAGSMITH' | 'DEFAULT' } {
   if (!flag || !flag.enabled || flag.source !== 'FLAGSMITH' || flag.value === null || flag.value === undefined) {
     return { value: fallback, source: 'DEFAULT' };
   }
@@ -36,5 +36,5 @@ function parse<T>(flag: EvaluatedFlag | undefined, schema: z.ZodType<T>, fallbac
   }
 }
 
-export const triageAiConfig = (flag?: EvaluatedFlag) => parse(flag, TriageAiConfig, DEFAULT_TRIAGE_AI_CONFIG);
-export const rankingWeights = (flag?: EvaluatedFlag) => parse(flag, HospitalRankingWeights, DEFAULT_RANKING_WEIGHTS);
+export const triageAiConfig = (flag?: EvaluatedFlag) => parse<TriageAiConfig>(flag, TriageAiConfig, DEFAULT_TRIAGE_AI_CONFIG);
+export const rankingWeights = (flag?: EvaluatedFlag) => parse<HospitalRankingWeights>(flag, HospitalRankingWeights, DEFAULT_RANKING_WEIGHTS);

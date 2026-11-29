@@ -44,8 +44,32 @@ export const REPORT_ACCESS_EXPERIMENT: ExperimentDefinition = {
   minSamplePerVariant: 30,
 };
 
+/**
+ * Guest experiment: which booking call-to-action after triage gets more consented bookings.
+ * Guests are identified by an anonymous per-tab id (anon_<uuid>), HMAC-pseudonymised like users.
+ */
+export const TRIAGE_CTA_EXPERIMENT: ExperimentDefinition = {
+  key: 'triage_handoff_cta_experiment',
+  version: 1,
+  featureName: 'triage_handoff_cta_experiment',
+  name: 'Triage hand-off call-to-action',
+  hypothesis:
+    'Telling guests their symptom summary will be shared with the doctor ("Share summary & book") will increase consented bookings compared with a plain "Book nearest doctor".',
+  control: 'A',
+  variants: {
+    A: { label: 'Book nearest', description: 'Button: "Book nearest doctor".' },
+    B: { label: 'Share & book', description: 'Button: "Share my summary & book", with a line on what is shared.' },
+  },
+  eligibleRoles: ['GUEST'],
+  primaryEvent: 'triage_booking_confirmed',
+  clientEvents: ['exposure', 'triage_cta_clicked'],
+  serverEvents: ['triage_booking_confirmed'],
+  minSamplePerVariant: 30,
+};
+
 export const EXPERIMENTS: Record<string, ExperimentDefinition> = {
   [REPORT_ACCESS_EXPERIMENT.key]: REPORT_ACCESS_EXPERIMENT,
+  [TRIAGE_CTA_EXPERIMENT.key]: TRIAGE_CTA_EXPERIMENT,
 };
 
 export function getExperiment(key: string): ExperimentDefinition | undefined {
@@ -59,7 +83,7 @@ export function getExperiment(key: string): ExperimentDefinition | undefined {
 export function normalizeVariant(raw: unknown): Variant | null {
   if (typeof raw !== 'string') return null;
   const v = raw.trim().toLowerCase();
-  if (v === 'a' || v === 'control' || v === 'traditional') return 'A';
-  if (v === 'b' || v === 'treatment' || v === 'guided') return 'B';
+  if (v === 'a' || v === 'control' || v === 'traditional' || v === 'book_nearest') return 'A';
+  if (v === 'b' || v === 'treatment' || v === 'guided' || v === 'share_and_book') return 'B';
   return null;
 }

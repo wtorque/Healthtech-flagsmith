@@ -39,6 +39,7 @@ import portalRoutes from './routes/portal.routes';
 import clinicalRoutes from './routes/clinical.routes';
 import experimentRoutes, { featureRouter } from './routes/experiment.routes';
 import webhookRoutes from './routes/webhook.routes';
+import publicRoutes from './routes/public.routes';
 import { closeFlagProvider } from './lib/flagsmith/client';
 
 const app = express();
@@ -91,6 +92,7 @@ const authLimiter = rateLimit({
 
 // Body parsing. Webhooks need the RAW body for HMAC verification, so they are parsed first.
 app.use('/api/v1/webhooks', express.raw({ type: '*/*', limit: '64kb' })); // keep in sync with API_PREFIX
+app.use('/api/v1/public', express.json({ limit: '10kb' })); // public front door: small bodies only
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
@@ -161,6 +163,7 @@ app.use(`${API_PREFIX}/me`, portalRoutes); // patient portal (PATIENT role, self
 app.use(`${API_PREFIX}/clinical`, clinicalRoutes); // doctor workspace
 app.use(`${API_PREFIX}/features`, featureRouter); // Flagsmith-evaluated flags for the current user
 app.use(`${API_PREFIX}/experiments`, experimentRoutes);
+app.use(`${API_PREFIX}/public`, publicRoutes); // zero-auth front door: triage, nearest doctors, guest experiment
 app.use(`${API_PREFIX}/webhooks`, webhookRoutes); // Flagsmith governance webhooks (HMAC verified, no auth)
 
 // 404 handler

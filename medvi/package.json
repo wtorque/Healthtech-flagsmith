@@ -1,0 +1,47 @@
+{
+  "name": "medvi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Privacy-first medical report and medicine safety helper in English, Hindi and Telugu.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "postinstall": "node scripts/copy-ocr-assets.mjs",
+    "dev": "NODE_ENV=development tsx server/index.ts",
+    "dev:demo": "LLM_PROVIDER=mock NODE_ENV=development tsx server/index.ts",
+    "build": "node scripts/copy-ocr-assets.mjs && vite build && node scripts/build-pwa.mjs && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.mjs",
+    "start": "NODE_ENV=production node dist/server.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "simulate": "node scripts/simulate-traffic.mjs"
+  },
+  "dependencies": {
+    "@flagsmith/flagsmith": "^12.6.0",
+    "@flagsmith/nodejs": "^9.5.0",
+    "@google/genai": "^3.6.1",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.77.0",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "tesseract.js": "^7.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

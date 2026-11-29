@@ -42,10 +42,11 @@ describe('bed allotment', () => {
     const r1 = await prisma.room.create({ data: { roomNumber: `T-${randomUUID().slice(0, 6)}`, type: 'GENERAL', floor: 1, dailyRate: 1000 } });
     const r2 = await prisma.room.create({ data: { roomNumber: `T-${randomUUID().slice(0, 6)}`, type: 'GENERAL', floor: 1, dailyRate: 1000 } });
     expect((await request(app).post(`/api/v1/rooms/${r1.id}/assign`).set('Authorization', admin).send({ patientId, admissionReason: 'Observation' })).status).toBe(200);
-    expect((await request(app).post(`/api/v1/rooms/${r1.id}/assign`).set('Authorization', admin).send({ patientId, admissionReason: 'x' })).status).toBe(409); // room occupied
-    expect((await request(app).post(`/api/v1/rooms/${r2.id}/assign`).set('Authorization', admin).send({ patientId, admissionReason: 'x' })).status).toBe(409); // already admitted
+    expect((await request(app).post(`/api/v1/rooms/${r1.id}/assign`).set('Authorization', admin).send({ patientId, admissionReason: 'Observation' })).status).toBe(409); // room occupied
+    expect((await request(app).post(`/api/v1/rooms/${r2.id}/assign`).set('Authorization', admin).send({ patientId, admissionReason: 'Observation' })).status).toBe(409); // already admitted
     expect((await request(app).post(`/api/v1/rooms/${r1.id}/discharge`).set('Authorization', admin).send({})).status).toBe(200);
-    expect((await prisma.room.findUniqueOrThrow({ where: { id: r1.id } })).status).toBe('AVAILABLE');
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: r1.id } })).status).toBe('CLEANING'); // housekeeping first
+    expect((await request(app).patch(`/api/v1/rooms/${r1.id}/status`).set('Authorization', admin).send({ status: 'AVAILABLE' })).status).toBe(200);
   });
 
   it('rejects a duplicate room number with 409', async () => {
@@ -78,5 +79,48 @@ describe('pharmacy reorder', () => {
     expect(res.status).toBe(200);
     expect((await prisma.medicine.findUniqueOrThrow({ where: { id: low.id } })).stockQuantity).toBe(80);
     expect((await prisma.medicine.findUniqueOrThrow({ where: { id: ok.id } })).stockQuantity).toBe(500);
+  });
+});
+
+describe('bed management roles (real-hospital split)', () => {
+  const mk = async (role: string) => {
+    const u = await prisma.user.create({ data: { email: `${role.toLowerCase()}-${randomUUID().slice(0, 6)}@t.local`, password: 'x', role } });
+    return bearer({ id: u.id, email: u.email, role });
+  };
+  const room = (n: string) => prisma.room.create({ data: { roomNumber: `${n}-${randomUUID().slice(0, 5)}`, type: 'GENERAL', floor: 2, dailyRate: 1200 } });
+
+  it('reception admits with an attending doctor, transfers and discharges; doctors cannot manage beds', async () => {
+    const reception = await mk('RECEPTIONIST');
+    const nurse = await mk('NURSE');
+    const p = await prisma.patient.create({ data: { patientId: `HOS-R-${randomUUID().slice(0, 6)}`, firstName: 'Bed', lastName: 'Role', dateOfBirth: new Date('1970-01-01'), gender: 'FEMALE', phone: '9000000001' } });
+    const a = await room('RA');
+    const b = await room('RB');
+    expect((await request(app).get('/api/v1/rooms').set('Authorization', doctorAuth)).status).toBe(403);
+    expect((await request(app).post(`/api/v1/rooms/${a.id}/assign`).set('Authorization', doctorAuth).send({ patientId: p.id, admissionReason: 'x x x' })).status).toBe(403);
+    expect((await request(app).post(`/api/v1/rooms/${a.id}/assign`).set('Authorization', nurse).send({ patientId: p.id, admissionReason: 'x x x' })).status).toBe(403);
+    const admit = await request(app).post(`/api/v1/rooms/${a.id}/assign`).set('Authorization', reception).send({ patientId: p.id, admissionReason: 'IV fluids', attendingDoctorId: doctorId });
+    expect(admit.status).toBe(200);
+
+    // The attending doctor sees exactly this patient on this bed.
+    const mine = await request(app).get('/api/v1/clinical/inpatients').set('Authorization', doctorAuth);
+    expect(mine.body.data.find((i: { patient: { id: string } }) => i.patient.id === p.id)?.room.roomNumber).toBe(a.roomNumber);
+
+    expect((await request(app).post(`/api/v1/rooms/${a.id}/transfer`).set('Authorization', reception).send({ toRoomId: b.id })).status).toBe(200);
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('CLEANING');
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: b.id } })).status).toBe('OCCUPIED');
+    // Nurse: housekeeping only, never on an occupied bed.
+    expect((await request(app).patch(`/api/v1/rooms/${a.id}/status`).set('Authorization', nurse).send({ status: 'AVAILABLE' })).status).toBe(200);
+    expect((await request(app).patch(`/api/v1/rooms/${b.id}/status`).set('Authorization', nurse).send({ status: 'AVAILABLE' })).status).toBe(409);
+    expect((await request(app).post(`/api/v1/rooms/${b.id}/discharge`).set('Authorization', nurse).send({})).status).toBe(403);
+    expect((await request(app).post(`/api/v1/rooms/${b.id}/discharge`).set('Authorization', reception).send({})).status).toBe(200);
+    // Only admins add rooms.
+    expect((await request(app).post('/api/v1/rooms').set('Authorization', reception).send({ roomNumber: `X-${randomUUID().slice(0, 4)}`, type: 'GENERAL', floor: 1, dailyRate: 500 })).status).toBe(403);
+  });
+
+  it('never returns password hashes or refresh tokens from staff lists', async () => {
+    for (const path of ['/api/v1/doctors', '/api/v1/appointments', '/api/v1/pharmacy/orders', '/api/v1/dashboard/recent-appointments']) {
+      const res = await request(app).get(path).set('Authorization', admin);
+      expect(JSON.stringify(res.body)).not.toMatch(/"password"|"refreshToken"/);
+    }
   });
 });

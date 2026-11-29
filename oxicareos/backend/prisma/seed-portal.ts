@@ -278,5 +278,36 @@ export async function seedPortalDemo(): Promise<void> {
     });
   }
 
+  // ── Demo prescriptions + pharmacy orders, one in each queue state (synthetic) ──
+  // Priya's RX-DEMO-0001 is left without an order so the patient-side ordering demo still works.
+  const mohammed = byCode.get('HOS-2024-0004');
+  const kavya = await prisma.doctor.findUnique({ where: { employeeId: 'DOC-005' } });
+  const farah = await prisma.doctor.findUnique({ where: { employeeId: 'DOC-007' } });
+  const demoOrders: { rx: string; order: string; patient?: { id: string }; doctor?: { id: string } | null; dx: string; status: string; patientNote?: string; pharmacistNote?: string; items: [string, string, string, string, number, string?][] }[] = [
+    { rx: 'RX-DEMO-0002', order: 'ORD-DEMO-0001', patient: rajesh, doctor: anita, dx: 'Type 2 diabetes, routine refill', status: 'REQUESTED', patientNote: 'Will pick up after 6 pm.', items: [['Metformin 850mg', '850 mg', 'Twice daily after meals', '30 days', 60]] },
+    { rx: 'RX-DEMO-0003', order: 'ORD-DEMO-0002', patient: anjali, doctor: kavya, dx: 'Acid reflux', status: 'REQUESTED', items: [['Pantoprazole 40mg', '40 mg', 'Once daily before breakfast', '14 days', 14]] },
+    { rx: 'RX-DEMO-0004', order: 'ORD-DEMO-0003', patient: mohammed, doctor: farah, dx: 'Acute ear infection', status: 'VERIFIED', pharmacistNote: 'Checked against prescription.', items: [['Amoxicillin 500mg', '500 mg', 'Three times daily', '5 days', 15], ['Paracetamol 500mg', '500 mg', 'When needed for pain, max 3 a day', '3 days', 9]] },
+    { rx: 'RX-DEMO-0005', order: 'ORD-DEMO-0004', patient: rajesh, doctor: anita, dx: 'Hypertension', status: 'READY', pharmacistNote: 'Packed, counter 2.', items: [['Amlodipine 5mg', '5 mg', 'Once daily (morning)', '30 days', 30]] },
+    { rx: 'RX-DEMO-0006', order: 'ORD-DEMO-0005', patient: anjali, doctor: kavya, dx: 'Seasonal allergy', status: 'DISPENSED', pharmacistNote: 'Dispensed; counselled on drowsiness.', items: [['Cetirizine 10mg', '10 mg', 'Once daily at night', '5 days', 5]] },
+  ];
+  const pharmacist = admin;
+  for (const d of demoOrders) {
+    if (!d.patient || !d.doctor || (await prisma.medicineOrder.findUnique({ where: { orderId: d.order } }))) continue;
+    const items = [];
+    for (const [name, dosage, frequency, duration, quantity, instructions] of d.items) {
+      const m = await prisma.medicine.findFirst({ where: { name } });
+      if (m) items.push({ medicineId: m.id, dosage, frequency, duration, quantity, instructions });
+    }
+    if (!items.length) continue;
+    const rx =
+      (await prisma.prescription.findUnique({ where: { prescriptionId: d.rx } })) ??
+      (await prisma.prescription.create({
+        data: { prescriptionId: d.rx, patientId: d.patient.id, doctorId: d.doctor.id, diagnosis: d.dx, validUntil: daysAhead(30), status: d.status === 'DISPENSED' ? 'COMPLETED' : 'ACTIVE', items: { create: items } },
+      }));
+    await prisma.medicineOrder.create({
+      data: { orderId: d.order, patientId: d.patient.id, prescriptionId: rx.id, status: d.status, patientNote: d.patientNote, pharmacistNote: d.pharmacistNote, handledById: d.status === 'REQUESTED' ? null : pharmacist?.id ?? null },
+    });
+  }
+
   console.log(`   Demo patients: ${DEMO_PATIENTS.map((p) => p.email).join(', ')}  /  ${DEMO_PASSWORD}`); // toolkit:allow — seed progress output, matches seed.ts
 }

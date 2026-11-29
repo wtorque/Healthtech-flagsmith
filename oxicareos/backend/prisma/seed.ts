@@ -193,7 +193,16 @@ async function main() {
     { name: 'Atorvastatin 20mg', genericName: 'Atorvastatin', category: 'Lipid Lowering', unit: 'tablet', stock: 180, reorder: 100, purchase: 18, selling: 25, requiresPrescription: true },
     { name: 'Omeprazole 20mg', genericName: 'Omeprazole', category: 'Antacid', unit: 'capsule', stock: 250, reorder: 100, purchase: 12, selling: 18, requiresPrescription: false },
     { name: 'Azithromycin 500mg', genericName: 'Azithromycin', category: 'Antibiotic', unit: 'tablet', stock: 80, reorder: 100, purchase: 30, selling: 45, requiresPrescription: true },
+    { name: 'Amlodipine 5mg', genericName: 'Amlodipine', category: 'Antihypertensive', unit: 'tablet', stock: 140, reorder: 80, purchase: 3, selling: 6, requiresPrescription: true },
+    { name: 'Cetirizine 10mg', genericName: 'Cetirizine', category: 'Antihistamine', unit: 'tablet', stock: 35, reorder: 60, purchase: 1.5, selling: 3, requiresPrescription: false },
+    { name: 'Pantoprazole 40mg', genericName: 'Pantoprazole', category: 'Antacid', unit: 'tablet', stock: 210, reorder: 100, purchase: 6, selling: 11, requiresPrescription: true },
+    { name: 'ORS Sachet (WHO)', genericName: 'Oral rehydration salts', category: 'Rehydration', unit: 'sachet', stock: 0, reorder: 50, purchase: 12, selling: 20, requiresPrescription: false },
+    { name: 'Salbutamol Inhaler 100mcg', genericName: 'Salbutamol', category: 'Bronchodilator', unit: 'inhaler', stock: 18, reorder: 20, purchase: 95, selling: 140, requiresPrescription: true },
+    { name: 'Vitamin D3 60000 IU', genericName: 'Cholecalciferol', category: 'Supplement', unit: 'capsule', stock: 96, reorder: 40, purchase: 18, selling: 30, requiresPrescription: false },
   ];
+  // Synthetic expiry dates and batches so the inventory screen has realistic data.
+  const monthsAhead = (n: number) => { const d = new Date(); d.setMonth(d.getMonth() + n, 1); d.setHours(0, 0, 0, 0); return d; };
+  const expiryMonths: Record<string, number> = { 'Amoxicillin 500mg': 14, 'Metformin 850mg': 20, 'Paracetamol 500mg': 9, 'Atorvastatin 20mg': 18, 'Omeprazole 20mg': 2, 'Azithromycin 500mg': 11, 'Amlodipine 5mg': 24, 'Cetirizine 10mg': 16, 'Pantoprazole 40mg': 15, 'ORS Sachet (WHO)': 30, 'Salbutamol Inhaler 100mcg': 12, 'Vitamin D3 60000 IU': 1 };
 
   for (const m of medicinesData) {
     const existing = await prisma.medicine.findFirst({ where: { name: m.name } });
@@ -209,8 +218,12 @@ async function main() {
           purchasePrice: m.purchase,
           sellingPrice: m.selling,
           requiresPrescription: m.requiresPrescription,
+          expiryDate: monthsAhead(expiryMonths[m.name] ?? 12),
+          batchNumber: `B${String(m.name.length * 7919).slice(-5)}`,
         },
       });
+    } else if (!existing.expiryDate) {
+      await prisma.medicine.update({ where: { id: existing.id }, data: { expiryDate: monthsAhead(expiryMonths[m.name] ?? 12), batchNumber: `B${String(m.name.length * 7919).slice(-5)}` } });
     }
   }
 

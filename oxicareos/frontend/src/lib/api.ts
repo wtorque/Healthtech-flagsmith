@@ -198,8 +198,12 @@ export const roomApi = {
     apiFetch("/rooms", { method: "POST", body: JSON.stringify(data) }),
   update: (id: string, data: unknown) =>
     apiFetch(`/rooms/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
-  assignPatient: (roomId: string, data: { patientId: string; admissionReason: string; diagnosis?: string }) =>
+  assignPatient: (roomId: string, data: { patientId: string; admissionReason: string; diagnosis?: string; attendingDoctorId?: string }) =>
     apiFetch(`/rooms/${roomId}/assign`, { method: "POST", body: JSON.stringify(data) }),
+  setStatus: (roomId: string, status: string) =>
+    apiFetch(`/rooms/${roomId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  transfer: (roomId: string, toRoomId: string, reason?: string) =>
+    apiFetch(`/rooms/${roomId}/transfer`, { method: "POST", body: JSON.stringify({ toRoomId, reason }) }),
   dischargePatient: (roomId: string, dischargeNotes?: string) =>
     apiFetch(`/rooms/${roomId}/discharge`, { method: "POST", body: JSON.stringify({ dischargeNotes }) }),
 };
@@ -259,6 +263,7 @@ export const portalApi = {
 // ── Doctor workspace (/clinical) ─────────────────
 export const clinicalApi = {
   queue: () => apiFetch("/clinical/queue"),
+  inpatients: () => apiFetch("/clinical/inpatients"),
   aiSummary: (appointmentId: string) => apiFetch(`/clinical/appointments/${appointmentId}/ai-summary`, { method: "POST" }),
   decide: (id: string, decision: "ACCEPT" | "DECLINE", extra?: { scheduledAt?: string; reason?: string }) =>
     apiFetch(`/clinical/appointments/${id}/decision`, { method: "PATCH", body: JSON.stringify({ decision, ...extra }) }),

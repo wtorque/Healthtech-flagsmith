@@ -105,13 +105,8 @@ class FlagsmithProvider implements FlagProvider {
     }
   }
 
-  private envCache?: { at: number; flags: EvaluatedFlags };
-  private lastGoodEnv?: EvaluatedFlags;
-
   async getEnvironmentFlags(): Promise<EvaluatedFlags> {
     if (!this.client) return fallbackFlags();
-    // Public pages read environment flags on every request; cache them like identity flags.
-    if (this.envCache && Date.now() - this.envCache.at < this.ttlMs) return this.envCache.flags;
     try {
       const flags = await this.client.getEnvironmentFlags();
       const out = {} as EvaluatedFlags;
@@ -119,16 +114,10 @@ class FlagsmithProvider implements FlagProvider {
         const flag = flags.getFlag(name);
         out[name] = { enabled: flag.enabled, value: flag.value ?? null, source: flag.isDefault ? 'FALLBACK' : 'FLAGSMITH' };
       }
-      this.envCache = { at: Date.now(), flags: out };
-      this.lastGoodEnv = out;
       return out;
     } catch (error) {
       console.error('[Flagsmith] environment evaluation failed:', (error as Error).message);
-      // Outage: keep the last flags we saw (or fallbacks), and cache that so every public request
-      // does not wait for the timeout again.
-      const flags = this.lastGoodEnv ?? fallbackFlags();
-      this.envCache = { at: Date.now(), flags };
-      return flags;
+      return fallbackFlags();
     }
   }
 

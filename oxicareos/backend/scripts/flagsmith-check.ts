@@ -44,7 +44,7 @@ async function main(): Promise<void> {
     console.log(`  ${u.email.padEnd(30)} ${subjectId}  experiment=${exp.enabled ? JSON.stringify(exp.value) : 'off'} ai_assistant=${flags.patient_ai_assistant.enabled}`); // toolkit:allow
   }
 
-  console.log(missing ? `\n${missing} feature(s) not found in Flagsmith. Check the feature IDs in docs/flagsmith-setup.md.` : `\nAll ${FEATURE_NAMES.length} features resolve live from Flagsmith.`); // toolkit:allow
+  console.log(missing ? `\n${missing} feature(s) not found in Flagsmith. Check the feature IDs in docs/flagsmith-setup.md.` : '\nAll 5 features resolve live from Flagsmith.'); // toolkit:allow
 }
 
 main()

@@ -97,15 +97,12 @@ function patientNavigation(flags: NavFlags): Navigation {
   const history: NavItem = { href: "/portal/history", label: "Health History", icon: History };
   const assistant: NavItem = { href: "/portal/assistant", label: "AI Assistant", icon: Sparkles };
   const privacy: NavItem = { href: "/portal/privacy", label: "Privacy & Settings", icon: ShieldCheck };
-  // Public page (works signed out too); finishing it pre-fills a consultation request.
-  const symptomCheck: NavItem = { href: "/symptom-check", label: "Symptom check", icon: Stethoscope };
 
   const sections: NavSection[] = [
     { label: "My Health", items: [home, reports, appointments, diagnostics, medicines, history] },
-    { label: "Support", items: [symptomCheck, ...(flags.aiAssistant ? [assistant] : []), privacy] },
+    { label: "Support", items: [...(flags.aiAssistant ? [assistant] : []), privacy] },
   ];
   const actions: NavItem[] = [
-    { href: "/symptom-check", label: "Check my symptoms", icon: Stethoscope },
     { href: "/portal/appointments", label: "Request a consultation", icon: CalendarPlus },
     { href: "/portal/reports", label: "Upload a previous report", icon: Upload },
   ];

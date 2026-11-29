@@ -38,7 +38,6 @@ import staffRoutes from './routes/staff.routes';
 import portalRoutes from './routes/portal.routes';
 import clinicalRoutes from './routes/clinical.routes';
 import experimentRoutes, { featureRouter } from './routes/experiment.routes';
-import symptomRoutes from './routes/symptom.routes';
 import { closeFlagProvider } from './lib/flagsmith/client';
 
 const app = express();
@@ -86,15 +85,10 @@ app.use('/api/', limiter);
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  // Only failed attempts count, so a demo (or a family on one NAT) is not locked out by
-  // successful sign-ups and sign-ins; brute force is still limited.
-  skipSuccessfulRequests: true,
   message: { success: false, message: 'Too many auth attempts, please try again later.' },
 });
 
-// Body parsing. The public symptom check gets a tiny limit first (the global parser then skips
-// an already-parsed body).
-app.use("/api/v1/symptom-chat", express.json({ limit: "32kb" })); // keep in sync with API_PREFIX below
+// Body parsing
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
@@ -165,7 +159,6 @@ app.use(`${API_PREFIX}/me`, portalRoutes); // patient portal (PATIENT role, self
 app.use(`${API_PREFIX}/clinical`, clinicalRoutes); // doctor workspace
 app.use(`${API_PREFIX}/features`, featureRouter); // Flagsmith-evaluated flags for the current user
 app.use(`${API_PREFIX}/experiments`, experimentRoutes);
-app.use(`${API_PREFIX}/symptom-chat`, symptomRoutes); // public symptom check (no account, nothing stored)
 
 // 404 handler
 app.use((_req, res) => {

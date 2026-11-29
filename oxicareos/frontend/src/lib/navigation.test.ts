@@ -37,7 +37,6 @@ describe("navigation contents", () => {
     expect(more).not.toContain("/portal/diagnostics");
     expect(more).toContain("/portal/history");
     expect(more).toContain("/portal/assistant");
-    expect(more).toContain("/symptom-check");
   });
 
   it("hides the AI assistant when its flag is off", () => {

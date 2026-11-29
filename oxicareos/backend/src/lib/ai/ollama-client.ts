@@ -6,7 +6,6 @@ import {
   AssistantReportContext,
   assistantResponseSchema,
 } from './types';
-import { ollamaChat, ollamaModel, ollamaTimeoutMs } from './ollama-transport';
 
 /**
  * Local open-source LLM provider served by Ollama (see docs/ai-assistant-contract.md,
@@ -132,22 +131,86 @@ export function enforceOutputPolicy(res: AssistantResponse, hadContext: boolean)
   return out;
 }
 
+const MAX_BODY_BYTES = 64 * 1024;
+const DEFAULT_TIMEOUT_MS = 60000;
+
+function timeoutFromEnv(): number {
+  const n = Number(process.env.OLLAMA_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_TIMEOUT_MS;
+}
+
+function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === 'localhost' || host === '::1' || host === '[::1]' || host.startsWith('127.');
+  } catch {
+    return false;
+  }
+}
+
 export class OllamaAssistantClient implements AssistantClient {
   readonly configured = true;
-  private readonly model = ollamaModel();
-  private readonly timeoutMs = ollamaTimeoutMs();
+  private readonly url: string;
+  private readonly model: string;
+  private readonly timeoutMs: number;
+
+  constructor() {
+    this.url = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
+    this.model = process.env.AI_MODEL || 'qwen3.5:4b';
+    this.timeoutMs = timeoutFromEnv();
+    if (!isLoopback(this.url)) {
+      // Patient context would leave this machine. Allowed only on purpose, and only over https.
+      if (process.env.AI_ALLOW_REMOTE_OLLAMA !== 'true' || !this.url.startsWith('https://')) {
+        console.warn('[AI] OLLAMA_URL is not loopback; refusing it (set AI_ALLOW_REMOTE_OLLAMA=true and use https).');
+        this.url = '';
+      }
+    }
+  }
 
   async send(req: AssistantRequest): Promise<AssistantResponse> {
-    // Transport rules (loopback policy, deadline over the body, size cap) live in ollama-transport.ts.
-    const content = await ollamaChat(buildOllamaBody(req, this.model) as unknown as Record<string, unknown>, this.timeoutMs);
+    if (!this.url) throw new AssistantError('UPSTREAM_ERROR', 'Ollama URL rejected by policy');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const parsedJson = JSON.parse(content) as Record<string, unknown>;
-      if (typeof parsedJson.reply === 'string') parsedJson.reply = parsedJson.reply.trim().slice(0, MAX_REPLY_CHARS);
-      const parsed = assistantResponseSchema.safeParse(parsedJson);
-      if (!parsed.success) throw new Error('schema');
-      return enforceOutputPolicy(parsed.data, Boolean(req.context?.reports.length));
-    } catch {
-      throw new AssistantError('INVALID_RESPONSE', 'Local model response did not match the contract');
+      let res: Response;
+      try {
+        res = await fetch(`${this.url}/api/chat`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildOllamaBody(req, this.model)),
+        });
+      } catch (error) {
+        throw (error as Error).name === 'AbortError'
+          ? new AssistantError('TIMEOUT', 'Local model timed out')
+          : new AssistantError('UPSTREAM_ERROR', 'Ollama is not reachable');
+      }
+      if (!res.ok) throw new AssistantError('UPSTREAM_ERROR', `Ollama returned ${res.status}`);
+
+      // The deadline also covers reading the body; the body size is capped.
+      let raw: string;
+      try {
+        raw = await res.text();
+      } catch (error) {
+        throw (error as Error).name === 'AbortError'
+          ? new AssistantError('TIMEOUT', 'Local model timed out')
+          : new AssistantError('UPSTREAM_ERROR', 'Ollama response was interrupted');
+      }
+      if (raw.length > MAX_BODY_BYTES) throw new AssistantError('INVALID_RESPONSE', 'Local model response too large');
+
+      try {
+        const content = (JSON.parse(raw) as { message?: { content?: unknown } }).message?.content;
+        if (typeof content !== 'string') throw new Error('no content');
+        const parsedJson = JSON.parse(content) as Record<string, unknown>;
+        if (typeof parsedJson.reply === 'string') parsedJson.reply = parsedJson.reply.trim().slice(0, MAX_REPLY_CHARS);
+        const parsed = assistantResponseSchema.safeParse(parsedJson);
+        if (!parsed.success) throw new Error('schema');
+        return enforceOutputPolicy(parsed.data, Boolean(req.context?.reports.length));
+      } catch {
+        throw new AssistantError('INVALID_RESPONSE', 'Local model response did not match the contract');
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

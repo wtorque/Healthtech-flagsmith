@@ -1,1 +1,4 @@
 .DS_Store
+
+# Separate repository (MediSamajh). Never embed it in OxiCareOS.
+medicose-ai/

@@ -16,28 +16,40 @@ const loginSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
+export const strongPassword = z
+  .string()
+  .min(10, 'Password must be at least 10 characters')
+  .max(128)
+  .regex(/[A-Za-z]/, 'Password must contain a letter')
+  .regex(/\d/, 'Password must contain a digit');
+
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  email: z.string().trim().toLowerCase().email(),
+  password: strongPassword,
   firstName: z.string().min(2),
   lastName: z.string().min(2),
   role: z.enum(['ADMIN', 'DOCTOR', 'NURSE', 'RECEPTIONIST', 'PHARMACIST', 'LAB_TECH']).optional(),
   phone: z.string().optional(),
 });
 
-const generateTokens = (userId: string, email: string, role: string) => {
-  const accessToken = jwt.sign(
-    { id: userId, email, role },
-    process.env.JWT_SECRET!,
-    { expiresIn: (process.env.JWT_EXPIRES_IN || '7d') as any }
-  );
-  const refreshToken = jwt.sign(
-    { id: userId },
-    process.env.JWT_REFRESH_SECRET!,
-    { expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || '30d') as any }
-  );
-  return { accessToken, refreshToken };
-};
+// Access tokens are short-lived and carry the user's tokenVersion, so logout and password changes
+// revoke every outstanding token. There is no refresh flow; the user signs in again.
+const ACCESS_TTL = (process.env.JWT_EXPIRES_IN || '12h') as jwt.SignOptions['expiresIn'];
+const COOKIE_MAX_AGE = 12 * 60 * 60 * 1000;
+export const issueAccessToken = (user: { id: string; email: string; role: string; tokenVersion: number }) =>
+  jwt.sign({ id: user.id, email: user.email, role: user.role, tv: user.tokenVersion }, process.env.JWT_SECRET!, {
+    expiresIn: ACCESS_TTL,
+    algorithm: 'HS256',
+  });
+const setAuthCookie = (res: Response, token: string) =>
+  res.cookie('accessToken', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    maxAge: COOKIE_MAX_AGE,
+  });
+// Equalises login timing for unknown emails (prevents account enumeration by response time).
+const DUMMY_HASH = bcrypt.hashSync('timing-equaliser-not-a-password', 12);
 
 // POST /api/v1/auth/login
 router.post('/login', async (req: Request, res: Response) => {
@@ -49,32 +61,15 @@ router.post('/login', async (req: Request, res: Response) => {
       include: { profile: true },
     });
 
-    if (!user || !user.isActive) {
+    const isPasswordValid = await bcrypt.compare(body.password, user?.password ?? DUMMY_HASH);
+    if (!user || !user.isActive || !isPasswordValid) {
       res.status(401).json({ success: false, message: 'Invalid credentials' });
       return;
     }
 
-    const isPasswordValid = await bcrypt.compare(body.password, user.password);
-    if (!isPasswordValid) {
-      res.status(401).json({ success: false, message: 'Invalid credentials' });
-      return;
-    }
-
-    const { accessToken, refreshToken } = generateTokens(user.id, user.email, user.role);
-
-    // Store refresh token
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date(), refreshToken },
-    });
-
-    // Set HTTP-only cookie
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    });
+    const accessToken = issueAccessToken(user);
+    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), refreshToken: null } });
+    setAuthCookie(res, accessToken);
 
     res.json({
       success: true,
@@ -130,16 +125,12 @@ router.post('/register', authenticate, authorize('ADMIN'), async (req: Request, 
       include: { profile: true },
     });
 
-    const { accessToken, refreshToken } = generateTokens(user.id, user.email, user.role);
-    await prisma.user.update({ where: { id: user.id }, data: { refreshToken } });
-
+    // No token is issued: the admin must not be able to act as the account they created.
+    await audit(req as AuthRequest, 'REGISTER_STAFF_USER', 'User', user.id, { role: user.role }, 'AUTH');
     res.status(201).json({
       success: true,
       message: 'User registered successfully',
-      data: {
-        user: { id: user.id, email: user.email, role: user.role, profile: user.profile },
-        accessToken,
-      },
+      data: { user: { id: user.id, email: user.email, role: user.role, profile: user.profile } },
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -239,17 +230,12 @@ router.post('/signup', async (req: Request, res: Response) => {
     }
     if (!user) throw new Error('Could not allocate a patient ID');
 
-    const { accessToken, refreshToken } = generateTokens(user.id, user.email, user.role);
-    await prisma.user.update({ where: { id: user.id }, data: { refreshToken, lastLoginAt: new Date() } });
+    const accessToken = issueAccessToken(user);
+    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     (req as AuthRequest).user = { id: user.id, email: user.email, role: 'PATIENT' } as AuthRequest['user'];
     await audit(req as AuthRequest, 'PATIENT_SELF_SIGNUP', 'User', user.id, undefined, 'AUTH');
 
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    setAuthCookie(res, accessToken);
     res.status(201).json({
       success: true,
       message: 'Account created',
@@ -301,14 +287,42 @@ router.get('/me', authenticate, async (req: AuthRequest, res: Response) => {
 // POST /api/v1/auth/logout
 router.post('/logout', authenticate, async (req: AuthRequest, res: Response) => {
   try {
-    await prisma.user.update({
-      where: { id: req.user!.id },
-      data: { refreshToken: null },
-    });
-
+    // Revokes every token issued so far for this user (all devices).
+    await prisma.user.update({ where: { id: req.user!.id }, data: { refreshToken: null, tokenVersion: { increment: 1 } } });
     res.clearCookie('accessToken');
     res.json({ success: true, message: 'Logged out successfully' });
   } catch (error) {
+    res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+});
+
+// POST /api/v1/auth/change-password — revokes other sessions and returns a fresh token.
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: strongPassword });
+router.post('/change-password', authenticate, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = changePasswordSchema.parse(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user || !(await bcrypt.compare(body.currentPassword, user.password))) {
+      res.status(400).json({ success: false, message: 'Current password is incorrect' });
+      return;
+    }
+    if (body.currentPassword === body.newPassword) {
+      res.status(400).json({ success: false, message: 'Choose a password you have not used here' });
+      return;
+    }
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { password: await bcrypt.hash(body.newPassword, 12), tokenVersion: { increment: 1 } },
+    });
+    await audit(req, 'CHANGE_PASSWORD', 'User', user.id, undefined, 'AUTH');
+    const accessToken = issueAccessToken(updated);
+    setAuthCookie(res, accessToken);
+    res.json({ success: true, message: 'Password changed. Other devices have been signed out.', data: { accessToken } });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: error.errors[0]?.message ?? 'Validation failed' });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
 });

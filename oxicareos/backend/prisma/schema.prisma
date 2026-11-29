@@ -23,6 +23,8 @@ model User {
   isEmailVerified Boolean  @default(false)
   lastLoginAt     DateTime?
   refreshToken    String?
+  // Bumped on logout / password change: every JWT carrying an older version is rejected.
+  tokenVersion    Int      @default(0)
   // Demo/seeded accounts. Their experiment traffic is reported separately and never as real-user results.
   isSynthetic     Boolean  @default(false)
   
@@ -203,6 +205,10 @@ model Patient {
   chronicConditions String     @default("[]")
   insuranceProvider String?
   insuranceNumber   String?
+  insuranceGroup    String?
+  nationality       String?
+  maritalStatus     String?
+  currentMedications String?  // free text recorded at registration ("none" if empty)
   isActive          Boolean    @default(true)
   
   // Relations

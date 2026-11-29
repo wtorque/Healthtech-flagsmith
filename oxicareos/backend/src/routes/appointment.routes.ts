@@ -1,3 +1,4 @@
+import { generateCode } from '../lib/ids';
 import { audit } from '../lib/audit';
 import { Router, Response } from 'express';
 import { z } from 'zod';
@@ -37,18 +38,18 @@ router.get('/', authorize('ADMIN', 'RECEPTIONIST', 'NURSE', 'DOCTOR'), async (re
     }
 
     // Doctors can only see their own appointments
-    if (req.user?.role === 'DOCTOR') {
-      const doctor = await prisma.doctor.findUnique({ where: { userId: req.user.id } });
-      if (doctor) where.doctorId = doctor.id;
-    }
-
     const [appointments, total] = await Promise.all([
       prisma.appointment.findMany({
         where,
         skip,
         take: limit,
         orderBy: { scheduledAt: 'asc' },
-        include: {
+        // Clinical free text (notes, diagnosis, triage brief) is NOT listed here; doctors read it in
+        // the consent-gated clinical workspace.
+        select: {
+          id: true, appointmentId: true, patientId: true, doctorId: true, type: true, status: true,
+          scheduledAt: true, duration: true, followUpDate: true, cancelReason: true, requestedByPatient: true,
+          triageUrgencyTier: true, createdAt: true, updatedAt: true,
           patient: { select: { id: true, firstName: true, lastName: true, patientId: true, phone: true } },
           doctor: {
             include: {
@@ -76,10 +77,14 @@ const appointmentSchema = z.object({
   patientId: z.string().uuid(),
   doctorId: z.string().uuid(),
   type: z.enum(['CONSULTATION', 'FOLLOW_UP', 'EMERGENCY', 'ROUTINE_CHECKUP', 'SPECIALIST', 'PROCEDURE', 'LAB_TEST', 'RADIOLOGY']).optional(),
-  scheduledAt: z.string().transform(str => new Date(str)),
-  duration: z.number().optional(),
-  notes: z.string().optional(),
-  symptoms: z.string().optional(),
+  scheduledAt: z
+    .string()
+    .transform((str) => new Date(str))
+    .refine((d) => !Number.isNaN(d.getTime()), 'Invalid date/time')
+    .refine((d) => d.getTime() > Date.now() - 15 * 60_000, 'Appointment time is in the past'),
+  duration: z.number().int().min(5).max(480).optional(),
+  notes: z.string().max(2000).optional(),
+  symptoms: z.string().max(2000).optional(),
   roomId: z.string().uuid().optional(),
 });
 
@@ -88,23 +93,50 @@ router.post('/', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), async (req: AuthR
   try {
     const body = appointmentSchema.parse(req.body);
 
-    // Generate appointment ID
-    const count = await prisma.appointment.count();
-    const appointmentId = `APT-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`;
+    // A doctor may only book into their OWN diary (otherwise booking would self-grant a care
+    // relationship and with it access to another clinician's patient record).
+    if (req.user!.role === 'DOCTOR') {
+      const me = await prisma.doctor.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!me || me.id !== body.doctorId) {
+        res.status(403).json({ success: false, message: 'Doctors can only book appointments in their own schedule' });
+        return;
+      }
+    }
+    const [patient, doctor] = await Promise.all([
+      prisma.patient.findUnique({ where: { id: body.patientId }, select: { isActive: true } }),
+      prisma.doctor.findUnique({ where: { id: body.doctorId }, select: { userId: true, isAvailable: true } }),
+    ]);
+    if (!patient?.isActive || !doctor) {
+      res.status(404).json({ success: false, message: !doctor ? 'Doctor not found' : 'Patient not found' });
+      return;
+    }
+    const start = body.scheduledAt;
+    const end = new Date(start.getTime() + (body.duration ?? 30) * 60_000);
+    const clash = await prisma.appointment.findFirst({
+      where: {
+        doctorId: body.doctorId,
+        status: { in: ['SCHEDULED', 'CONFIRMED', 'IN_PROGRESS'] },
+        scheduledAt: { gte: new Date(start.getTime() - 8 * 3_600_000), lt: end },
+      },
+      select: { scheduledAt: true, duration: true },
+      orderBy: { scheduledAt: 'desc' },
+    });
+    if (clash && clash.scheduledAt.getTime() + clash.duration * 60_000 > start.getTime()) {
+      res.status(409).json({ success: false, message: 'The doctor already has an appointment at that time' });
+      return;
+    }
 
     const appointment = await prisma.appointment.create({
-      data: { ...body, appointmentId },
+      data: { ...body, appointmentId: generateCode('APT') },
       include: {
         patient: { select: { firstName: true, lastName: true } },
-        doctor: { include: { user: { select: { id: true, email: true, role: true, profile: true } } } }, // never password hashes or tokens
+        doctor: { include: { user: { select: { id: true, role: true, profile: true } } } }, // never password hashes or tokens
       },
     });
+    await audit(req, 'CREATE_APPOINTMENT', 'Appointment', appointment.id, { doctorId: body.doctorId });
 
-    // Emit real-time notification
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`role:DOCTOR`).emit('appointment:new', appointment);
-    }
+    // Real-time ping to the booked doctor only, id only (details via authorised REST).
+    req.app.get('io')?.to(`user:${doctor.userId}`).emit('appointment:new', { id: appointment.id });
 
     res.status(201).json({ success: true, message: 'Appointment created', data: appointment });
   } catch (error) {

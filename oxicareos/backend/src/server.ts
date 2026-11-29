@@ -13,7 +13,6 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // Import middleware
-import { sessionMiddleware } from './middleware/session.middleware';
 import { errorHandler } from './middleware/error.middleware';
 import rateLimitMiddleware from './middleware/rate-limit.middleware';
 import { setupSocket } from './lib/socket';
@@ -107,8 +106,6 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 app.use(compression() as express.RequestHandler);
 
-// Session middleware (Redis-backed)
-app.use(sessionMiddleware);
 
 // Logging
 if (process.env.NODE_ENV === 'development') {
@@ -119,14 +116,7 @@ if (process.env.NODE_ENV === 'development') {
 
 // Analytics tracking middleware
 app.use((req, res, next) => {
-  // Track API calls
   Analytics.trackApiCall(req.path, req.method).catch(() => {});
-  
-  // Track active users (if authenticated)
-  if (req.session?.userId) {
-    Analytics.trackActiveUser(req.session.userId).catch(() => {});
-  }
-  
   next();
 });
 

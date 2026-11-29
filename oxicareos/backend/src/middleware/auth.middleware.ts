@@ -21,75 +21,46 @@ export interface AuthRequest extends Request {
   };
 }
 
-/**
- * Authentication middleware
- * Supports both JWT tokens and Redis sessions
- */
-export const authenticate = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+/** Reads the bearer token (or httpOnly cookie) and returns the live, active user it belongs to. */
+export async function resolveUserFromToken(token: string | undefined) {
+  if (!token) return null;
+  const decoded = jwt.verify(token, process.env.JWT_SECRET!, { algorithms: ['HS256'] }) as { id?: string; tv?: number };
+  if (!decoded?.id) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: decoded.id, isActive: true },
+    select: { id: true, email: true, role: true, isSynthetic: true, tokenVersion: true },
+  });
+  // Tokens issued before the last logout / password change are revoked.
+  if (!user || (decoded.tv ?? 0) !== user.tokenVersion) return null;
+  return { id: user.id, email: user.email, role: user.role as UserRole, isSynthetic: user.isSynthetic };
+}
+
+const tokenFrom = (req: Request): string | undefined => {
+  const header = req.headers.authorization;
+  return header?.startsWith('Bearer ') ? header.substring(7) : (req.cookies?.accessToken as string | undefined);
+};
+
+/** Authentication middleware (JWT in Authorization header or httpOnly cookie). */
+export const authenticate = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+  const token = tokenFrom(req);
+  if (!token) {
+    res.status(401).json({ success: false, message: 'Authentication required' });
+    return;
+  }
   try {
-    let userId: string | undefined;
-    let email: string | undefined;
-    let role: string | undefined;
-
-    // Try session first (preferred)
-    if (req.session?.userId) {
-      userId = req.session.userId;
-      email = req.session.email;
-      role = req.session.role;
-
-      // Track active user
-      Analytics.trackActiveUser(userId).catch(() => {});
-    } else {
-      // Fallback to JWT token
-      const authHeader = req.headers.authorization;
-      const token = authHeader?.startsWith('Bearer ')
-        ? authHeader.substring(7)
-        : req.cookies?.accessToken;
-
-      if (!token) {
-        res.status(401).json({ success: false, message: 'Authentication required' });
-        return;
-      }
-
-      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as {
-        id: string;
-        email: string;
-        role: string;
-      };
-
-      userId = decoded.id;
-      email = decoded.email;
-      role = decoded.role;
-    }
-
-    if (!userId) {
-      res.status(401).json({ success: false, message: 'Authentication required' });
-      return;
-    }
-
-    // Verify user exists and is active
-    const user = await prisma.user.findUnique({
-      where: { id: userId, isActive: true },
-      select: { id: true, email: true, role: true, isActive: true, isSynthetic: true },
-    });
-
+    const user = await resolveUserFromToken(token);
     if (!user) {
-      res.status(401).json({ success: false, message: 'User not found or inactive' });
+      res.status(401).json({ success: false, message: 'Session expired. Please sign in again.' });
       return;
     }
-
-    req.user = { id: user.id, email: user.email, role: user.role as UserRole, isSynthetic: user.isSynthetic };
+    req.user = user;
+    Analytics.trackActiveUser(user.id).catch(() => {});
     next();
   } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError) {
-      res.status(401).json({ success: false, message: 'Invalid or expired token' });
-    } else {
-      res.status(401).json({ success: false, message: 'Authentication failed' });
-    }
+    res.status(401).json({
+      success: false,
+      message: error instanceof jwt.JsonWebTokenError ? 'Invalid or expired token' : 'Authentication failed',
+    });
   }
 };
 
@@ -115,49 +86,14 @@ export const authorize = (...roles: UserRole[]) => {
   };
 };
 
-/**
- * Optional authentication - doesn't fail if not authenticated
- */
-export const optionalAuth = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+/** Optional authentication: attaches req.user when a valid token is present, never fails. */
+export const optionalAuth = async (req: AuthRequest, _res: Response, next: NextFunction): Promise<void> => {
   try {
-    // Try session
-    if (req.session?.userId) {
-      const user = await prisma.user.findUnique({
-        where: { id: req.session.userId, isActive: true },
-        select: { id: true, email: true, role: true },
-      });
-
-      if (user) {
-        req.user = { id: user.id, email: user.email, role: user.role as UserRole };
-        Analytics.trackActiveUser(user.id).catch(() => {});
-      }
-    }
-    // Try JWT if no session
-    else if (req.headers.authorization) {
-      const token = req.headers.authorization.replace('Bearer ', '');
-      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as {
-        id: string;
-        email: string;
-        role: string;
-      };
-
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.id, isActive: true },
-        select: { id: true, email: true, role: true },
-      });
-
-      if (user) {
-        req.user = { id: user.id, email: user.email, role: user.role as UserRole };
-      }
-    }
-  } catch (error) {
-    // Silently fail - authentication is optional
+    const user = await resolveUserFromToken(tokenFrom(req));
+    if (user) req.user = user;
+  } catch {
+    // authentication is optional
   }
-
   next();
 };
 

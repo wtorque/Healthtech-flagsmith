@@ -342,7 +342,7 @@ export default function Home() {
 
             <section className="py-6">
               <h2 className="font-display text-3xl font-extrabold md:text-4xl">{t.whatToDo}</h2>
-              <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={`mt-6 grid gap-4 sm:grid-cols-2 ${({ 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' } as Record<number, string>)[2 + (interpreterOn ? 1 : 0) + (compareOn ? 1 : 0)]}`}>
                 <button onClick={() => fileRef.current?.click()} className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-secondary p-6 text-left transition-transform active:scale-[.99]" data-testid="card-report">
                   <span className="text-2xl font-bold">{t.cardReportTitle}</span>
                   <span className="flex-1 text-lg text-muted-foreground">{t.cardReportText}</span>
@@ -353,27 +353,6 @@ export default function Home() {
                   <span className="flex-1 text-lg text-muted-foreground">{t.cardMedsText}</span>
                   <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
                 </button>
-                {chatOn && (
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <form className="rounded-3xl border border-border bg-secondary p-5 md:p-7" data-testid="chat-entry"
-                      onSubmit={(e) => { e.preventDefault(); setPendingChat(chatDraft); window.location.hash = '#chat'; }}>
-                      <h3 className="text-2xl font-bold">{t.chat.entryTitle}</h3>
-                      <div className="mt-3 max-w-xl rounded-3xl rounded-tl-md border border-border bg-card px-4 py-3 text-lg shadow-sm" data-testid="chat-entry-greeting">
-                        <div className="mb-0.5 text-xs font-semibold text-muted-foreground">{t.chat.guide}</div>
-                        {t.chat.homeGreeting}
-                      </div>
-                      <div className="mt-4 flex max-w-2xl items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-16px_rgba(37,88,216,.5)]">
-                        <label htmlFor="home-chat-input" className="sr-only">{t.chat.describe}</label>
-                        <input id="home-chat-input" data-testid="home-chat-input" value={chatDraft} maxLength={500} autoComplete="off"
-                          placeholder={t.chat.homePlaceholder} onChange={(e) => setChatDraft(e.target.value)}
-                          className="min-w-0 flex-1 bg-transparent text-lg outline-none" />
-                        <button type="submit" aria-label={t.chat.send} data-testid="home-chat-send"
-                          className="grid h-12 w-12 place-items-center rounded-full bg-primary text-primary-foreground"><ArrowRight className="h-5 w-5" /></button>
-                      </div>
-                      <p className="mt-3 text-sm text-muted-foreground">{t.chat.notDoctor}</p>
-                    </form>
-                  </div>
-                )}
                 {interpreterOn && (
                   <a href="#translator" className="flex flex-col items-start gap-2 rounded-3xl border border-border bg-card p-6 text-left transition-transform active:scale-[.99]" data-testid="link-translator">
                     <span className="text-2xl font-bold">{t.tr.entryTitle}</span>
@@ -387,6 +366,27 @@ export default function Home() {
                     <span className="flex-1 text-lg text-muted-foreground">{t.cardCompareText}</span>
                     <span className="mt-2 inline-flex items-center gap-1 text-lg font-bold text-primary">{t.startBtn}<ArrowRight className="h-5 w-5" /></span>
                   </a>
+                )}
+                {chatOn && (
+                  <div className="col-span-full">
+                    <form className="rounded-3xl border border-border bg-secondary p-6 md:p-10" data-testid="chat-entry"
+                      onSubmit={(e) => { e.preventDefault(); setPendingChat(chatDraft); window.location.hash = '#chat'; }}>
+                      <h3 className="font-display text-3xl font-extrabold md:text-4xl">{t.chat.entryTitle}</h3>
+                      <div className="mt-5 max-w-2xl rounded-3xl rounded-tl-md border border-border bg-card px-5 py-4 text-xl shadow-sm" data-testid="chat-entry-greeting">
+                        <div className="mb-1 text-sm font-semibold text-muted-foreground">{t.chat.guide}</div>
+                        {t.chat.homeGreeting}
+                      </div>
+                      <div className="mt-6 flex max-w-3xl items-center gap-3 rounded-full border border-border bg-card p-2 pl-7 shadow-[0_14px_30px_-16px_rgba(37,88,216,.5)]">
+                        <label htmlFor="home-chat-input" className="sr-only">{t.chat.describe}</label>
+                        <input id="home-chat-input" data-testid="home-chat-input" value={chatDraft} maxLength={500} autoComplete="off"
+                          placeholder={t.chat.homePlaceholder} onChange={(e) => setChatDraft(e.target.value)}
+                          className="min-w-0 flex-1 bg-transparent py-2 text-xl outline-none" />
+                        <button type="submit" aria-label={t.chat.send} data-testid="home-chat-send"
+                          className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><ArrowRight className="h-6 w-6" /></button>
+                      </div>
+                      <p className="mt-4 text-base text-muted-foreground">{t.chat.notDoctor}</p>
+                    </form>
+                  </div>
                 )}
               </div>
             </section>

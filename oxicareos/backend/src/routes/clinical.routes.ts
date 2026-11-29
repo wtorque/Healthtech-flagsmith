@@ -295,10 +295,24 @@ router.patch('/appointments/:id/consultation', async (req: DoctorRequest, res: R
     }
     const updated = await prisma.appointment.update({ where: { id: appt.id }, data: body });
     await audit(req, 'UPDATE_CONSULTATION', 'Appointment', appt.id, { status: updated.status });
-    if (body.followUpDate && appt.patient.userId) {
-      await createNotification(appt.patient.userId, 'FOLLOW_UP', 'Follow-up recommended', `Your doctor recommended a follow-up on ${body.followUpDate.toLocaleDateString('en-IN')}.`, '/portal');
+    // A follow-up date books a real FOLLOW_UP appointment with the same doctor (one per consultation;
+    // changing the date moves it instead of creating another).
+    let followUp = null;
+    if (body.followUpDate) {
+      const at = new Date(body.followUpDate);
+      if (at.getUTCHours() === 0 && at.getUTCMinutes() === 0) at.setUTCHours(4, 30, 0, 0); // date only → 10:00 IST
+      const marker = `Follow-up for ${appt.appointmentId}`;
+      const existing = await prisma.appointment.findFirst({ where: { patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', notes: { startsWith: marker }, status: { notIn: ['CANCELLED', 'COMPLETED'] } } });
+      const data = { scheduledAt: at, symptoms: body.followUpNotes ?? updated.followUpNotes ?? 'Follow-up visit', notes: `${marker}${body.followUpNotes ? ` — ${body.followUpNotes}` : ''}` };
+      followUp = existing
+        ? await prisma.appointment.update({ where: { id: existing.id }, data })
+        : await prisma.appointment.create({ data: { ...data, appointmentId: generateCode('APT'), patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', status: 'SCHEDULED', requestedByPatient: false } });
+      await audit(req, existing ? 'RESCHEDULE_FOLLOW_UP' : 'BOOK_FOLLOW_UP', 'Appointment', followUp.id);
+      if (appt.patient.userId) {
+        await createNotification(appt.patient.userId, 'FOLLOW_UP', 'Follow-up booked', `Your follow-up visit is booked for ${at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}.`, '/portal/appointments');
+      }
     }
-    res.json({ success: true, data: updated });
+    res.json({ success: true, data: { ...updated, followUp } });
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(res, error);
     res.status(500).json({ success: false, message: 'Failed to save consultation' });

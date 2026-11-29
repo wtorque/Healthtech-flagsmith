@@ -243,12 +243,13 @@ function ConsultationForm({ appt, onSaved }: { appt: QueueItem; onSaved: () => v
   const save = async (status?: "IN_PROGRESS" | "COMPLETED") => {
     setBusy(status ?? "SAVE");
     try {
-      await clinicalApi.saveConsultation(appt.id, {
+      const res = await clinicalApi.saveConsultation(appt.id, {
         ...form,
         followUpDate: form.followUpDate ? new Date(form.followUpDate + "T09:00:00").toISOString() : null,
         ...(status && { status }),
       });
-      toast("success", status === "COMPLETED" ? "Consultation completed" : "Notes saved");
+      const followUp = (res.data as { followUp?: { appointmentId: string; scheduledAt: string } | null })?.followUp;
+      toast("success", `${status === "COMPLETED" ? "Consultation completed" : "Notes saved"}${followUp ? ` · follow-up ${followUp.appointmentId} booked for ${formatDate(followUp.scheduledAt)}` : ""}`);
       onSaved();
     } catch (e) {
       toast("error", e instanceof Error ? e.message : "Could not save");

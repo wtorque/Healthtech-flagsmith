@@ -30,11 +30,28 @@ const createPatientSchema = z.object({
   insuranceNumber: z.string().optional(),
 });
 
+/** The registration form uses friendlier field names; map them onto the record. */
+function normalizePatientInput(raw: Record<string, unknown>) {
+  const out: Record<string, unknown> = { ...raw };
+  for (const k of Object.keys(out)) if (out[k] === '' || out[k] === null) delete out[k];
+  if (out.emergencyContactName && !out.emergencyContact) {
+    out.emergencyContact = [out.emergencyContactName, out.emergencyContactRelation ? `(${out.emergencyContactRelation})` : ''].join(' ').trim();
+  }
+  if (out.emergencyContactPhone && !out.emergencyPhone) out.emergencyPhone = out.emergencyContactPhone;
+  if (out.insurancePolicyNumber && !out.insuranceNumber) out.insuranceNumber = out.insurancePolicyNumber;
+  return out;
+}
+
 // Generate patient ID
+// Next free sequential id (HOS-YYYY-NNNN); skips numbers already taken so it never collides.
 const generatePatientId = async (): Promise<string> => {
   const year = new Date().getFullYear();
-  const count = await prisma.patient.count();
-  return `HOS-${year}-${String(count + 1).padStart(4, '0')}`;
+  let n = (await prisma.patient.count()) + 1;
+  for (let i = 0; i < 50; i++, n++) {
+    const id = `HOS-${year}-${String(n).padStart(4, '0')}`;
+    if (!(await prisma.patient.findUnique({ where: { patientId: id }, select: { id: true } }))) return id;
+  }
+  return `HOS-${year}-${Date.now().toString(36).toUpperCase()}`;
 };
 
 // GET /api/v1/patients
@@ -66,6 +83,13 @@ router.get('/', async (req: AuthRequest, res: Response) => {
         orderBy: { createdAt: 'desc' },
         include: {
           _count: { select: { appointments: true, bills: true } },
+          // Current bed (active admission) and the doctor seen most recently.
+          admissions: { where: { dischargedAt: null }, take: 1, include: { room: { select: { roomNumber: true, type: true } } } },
+          appointments: {
+            take: 1,
+            orderBy: { scheduledAt: 'desc' },
+            select: { scheduledAt: true, type: true, status: true, doctor: { select: { specialization: true, user: { select: { profile: { select: { firstName: true, lastName: true } } } } } } },
+          },
         },
       }),
       prisma.patient.count({ where }),
@@ -94,10 +118,12 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
       where: { id: req.params.id as string },
       include: {
         appointments: {
-          take: 5,
+          take: 15,
           orderBy: { scheduledAt: 'desc' },
-          include: { doctor: { include: { user: { include: { profile: true } } } } },
+          include: { doctor: { select: { specialization: true, user: { select: { profile: { select: { firstName: true, lastName: true } } } } } } },
         },
+        admissions: { take: 10, orderBy: { admittedAt: 'desc' }, include: { room: { select: { roomNumber: true, type: true, floor: true, wing: true } } } },
+        labTests: { take: 15, orderBy: { createdAt: 'desc' } },
         vitals: { take: 1, orderBy: { recordedAt: 'desc' } },
         bills: { take: 5, orderBy: { createdAt: 'desc' } },
         prescriptions: {
@@ -128,7 +154,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 // POST /api/v1/patients
 router.post('/', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR', 'NURSE'), async (req: AuthRequest, res: Response) => {
   try {
-    const body = createPatientSchema.parse(req.body);
+    const body = createPatientSchema.parse(normalizePatientInput(req.body ?? {}));
     const patientId = await generatePatientId();
 
     const patient = await prisma.patient.create({

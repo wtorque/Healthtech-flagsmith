@@ -25,6 +25,24 @@ Create each feature with **exactly** these IDs (Features → Create Feature):
 | `doctor_ai_summary` | Standard | OFF | OFF | AI summary card in the doctor workspace |
 | `diagnostic_booking` | Standard | ON | ON | Patients book sample-collection times |
 | `pharmacy_ordering` | Standard | ON | ON | Patients request prescribed medicines |
+| `guest_triage_entry` | Standard | ON | ON | Public symptom check front door |
+| `triage_ai_config` | Standard + value (JSON) | ON, `{"provider":"ollama","max_guest_turns":8,"temperature":0.2}` | defaults | Triage AI provider (`ollama` / `rules_only`), turns, temperature |
+| `hospital_ranking_weights` | Standard + value (JSON) | ON, `{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}` | defaults | Nearest-doctor ranking |
+| `triage_handoff_cta_experiment` | Multivariate `book_nearest` / `share_and_book` 50/50 | ON | OFF (control, untracked) | Guest A/B on the booking button |
+| `ops_ai_paused` | Standard | OFF | OFF | Kill switch: all AI paused; red flags and masking keep working |
+| `legacy_static_modules` | Standard | OFF | OFF | Old sample-data staff pages |
+
+**Segment `pilot_hospitals`:** trait `hospital_id` IN `hosp_hyd_01,hosp_hyd_02`. It has a segment
+override that turns `doctor_ai_summary` ON, with the environment default OFF.
+
+**Local Evaluation.** With a `ser.` key the backend polls the environment document every
+`FLAGSMITH_REFRESH_SECONDS` (15 s) and evaluates in memory, identity overrides included.
+
+**Governance webhook.**
+- Endpoint: `POST /api/v1/webhooks/flagsmith-audit`.
+- Signature: header `X-Flagsmith-Signature` = HMAC-SHA256 of the raw body with `FLAGSMITH_WEBHOOK_SECRET`.
+- Flagsmith must be able to reach the backend, so a live webhook needs a public URL (e.g. a tunnel).
+- Who changed a flag is never stored.
 
 ### The experiment flag
 

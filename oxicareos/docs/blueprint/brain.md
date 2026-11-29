@@ -59,3 +59,16 @@ Flagsmith governs rollouts, configs, and UX experiments—NEVER clinical safety.
 - Flag for owner: Revoke any Flagsmith Account API token previously pasted in chat; backend uses ONLY `FLAGSMITH_SERVER_KEY` (Environment Server-Side Key).
 - Audit & remove or document unknown `show_demo_button` flag.
 - Address backend `zod` advisory safely (verify compatibility with Better Auth & Prisma before bumping major versions) and confirm `uuid` is unused/removed.
+
+---
+
+## 6. Decisions taken during execution (2026-11-29)
+
+1. **Better Auth + Google OAuth deferred** (time). The after-chat bridge uses the existing JWT login plus `POST /api/v1/auth/signup`. That endpoint creates role `PATIENT` only, never reads a role from input, and requires age 18+. The redirect contract (`/book/confirm`, 15-min `sessionStorage`) is the same, so Google can be added later without UI changes.
+2. **Traits: 4 + `experiment_cohort`.** `experiment_cohort` (`real` / `synthetic`) stays so simulated traffic can be excluded in Flagsmith as well. It is not personal data.
+3. **No root `shared/` folder.** `backend/tsconfig.json` has `rootDir: src`, so the verbatim MediSamajh copies live at `backend/src/lib/symptom/` and `frontend/src/lib/symptom/`.
+4. **API paths are versioned:** `/api/v1/public/*`, `/api/v1/webhooks/*`, `/api/v1/me/triage-bookings`, `/api/v1/clinical/appointments/:id/ai-summary`.
+5. **Triage chat contract** keeps the MediSamajh shape (`language`, `profile`, `messages[]`, optional `sessionId`) and adds `tier`, `specialty`, `specialtyLabel` and `aiPaused`.
+6. **Remote config provider values:** `ollama` | `rules_only`. Gemini is not wired in OxiCareOS, so health text never leaves the server.
+7. **Hospitals are fictional** (OxiCare City Hospital, …) at real Hyderabad coordinates, so no real organisation is impersonated.
+8. **Flagsmith environment uses v2 feature versioning.** Scripts create new features with `default_enabled` and never overwrite dashboard states. Segment overrides and kill-switch flips go through the versions API.

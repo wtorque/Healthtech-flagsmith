@@ -32,6 +32,57 @@ after every major update or task. Newest entry first.
 
 ---
 
+## 2026-11-29 — Unified OxiCareOS × MediSamajh (branch `feat/unified-oxicare-medisamajh`)
+
+Blueprint and decisions: `docs/blueprint/` (PRD, brain, project, design, tasks). The agreed scope
+cut is in `tasks.md` → *Execution log*.
+
+**Added**
+- ✅ **PostgreSQL 16.** Databases `oxicare_os` and `oxicare_os_test`; case-insensitive search. New models and fields:
+  - Hospital (code, coordinates, pilot)
+  - doctor placement, rating, next slot
+  - appointment triage brief, tier, consent time
+  - audit category and metadata
+- ✅ **Flagsmith control plane:**
+  - Local Evaluation (0 network calls per request)
+  - typed remote config (`triage_ai_config`, `hospital_ranking_weights`)
+  - kill switch `ops_ai_paused`, `guest_triage_entry`, `legacy_static_modules`
+  - guest A/B `triage_handoff_cta_experiment`
+  - segment `pilot_hospitals` → `doctor_ai_summary`
+  - trait contract (role, hospital_id, preferred_lang, auth_method + experiment_cohort)
+  - HMAC-verified governance webhook → audit log
+- ✅ **Guest triage** (`/triage`, the new landing page):
+  - EN/HI/TE; MediSamajh safety and masking ported verbatim
+  - Tier 1/2/3; nearest-doctor ranking (Haversine + live weights; geolocation with Hyderabad fallback)
+  - Tier 3 takeover with 108/112 and nearest ER
+- ✅ **Bridge.** 15-min sessionStorage hand-off → sign in / **patient sign-up** → `/book/confirm` consent preview → booking with re-masked brief and a `CLINICAL_CONSENT` audit entry.
+- ✅ **Doctor workspace:** triage brief card and **AI doctor summary** (local model; pilot hospitals only; kill switch respected).
+- ✅ **Admin:** experiment switcher (report access / triage CTA) and **Flagsmith governance** panel.
+- ✅ Seeded 3 fictional Hyderabad hospitals and 9 doctors.
+
+**Verified (by Claude)**
+- ✅ Backend 208/208 tests (Gates 2–4 included), frontend 8/8, `next build` 32/32 routes.
+- ✅ **Live kill switch.** `ops_ai_paused` flipped in Flagsmith reached the app in 17 s with no restart. While paused, triage gives rule-based guidance and red flags still return Tier 3. Turned back off after 15 s.
+- ✅ **Live segment.** A doctor at hosp_hyd_01 gets `doctor_ai_summary` ON; one at hosp_hyd_03 gets it OFF (local evaluation).
+- ✅ **Headless-Chrome end-to-end, 0 console errors:**
+  - guest triage → Tier 2 → doctors → CTA → sign-up → consent → booking (`APT-2026-LK6K4U`)
+  - doctor accepts → brief + Tier badge → local-model 5-bullet summary
+  - governance panel; CTA experiment exposure + conversion; legacy module blocked
+- ✅ Prompt fixes found in the run: ear pain now routes to ENT; readable urgency in the summary input.
+
+**Not added (deferred, owner-approved)**
+- ❌ Better Auth + Google OAuth. The email sign-in / sign-up bridge stands in, with the same redirect contract.
+- ❌ OCR report explainer + medicine safety check + `report_explainer_bridge`.
+- ❌ Global Clarity re-theme (new screens use the existing tokens).
+- ❌ Live webhook delivery (needs a public URL); chat token bug.
+
+**👤 Waiting on you**
+1. Browser click-through of the 3-minute demo (README).
+2. Merge decision: the branch will be merged to `main` after the security review fixes.
+3. Revoke the Flagsmith account token that was pasted in chat once you no longer need provisioning.
+
+---
+
 ## 2026-11-28 — Flagsmith live
 
 **Added**

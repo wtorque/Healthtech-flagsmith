@@ -133,6 +133,12 @@ async function guardRecordAccess(req: DoctorRequest, res: Response, patientId: s
 // POST /api/v1/clinical/appointments/:id/ai-summary — local-model pre-consultation brief
 // Gated by Flagsmith `doctor_ai_summary` (segment pilot_hospitals via the doctor's hospital_id trait).
 const summaryInFlight = new Set<string>();
+const URGENCY_WORDS: Record<string, string> = {
+  emergency: 'emergency (needs help now)',
+  doctor_now: 'see a doctor today',
+  doctor_soon: 'see a doctor in the next few days',
+  home_watch: 'can watch at home for 2 to 3 days',
+};
 router.post('/appointments/:id/ai-summary', async (req: DoctorRequest, res: Response) => {
   const { flags } = await flagsForUser({ id: req.user!.id, role: 'DOCTOR' });
   if (!flags.doctor_ai_summary.enabled) {
@@ -172,7 +178,7 @@ router.post('/appointments/:id/ai-summary', async (req: DoctorRequest, res: Resp
     const brief = (appointment.triageBrief ?? null) as SummaryContext['triage'] | null;
     const ctx: SummaryContext = {
       triage: brief
-        ? { described: clean(brief.described) ?? undefined, urgency: brief.urgency, specialty: brief.specialty, questions: (brief.questions ?? []).map((q) => clean(q) ?? '').filter(Boolean) }
+        ? { described: clean(brief.described) ?? undefined, urgency: URGENCY_WORDS[brief.urgency ?? ''] ?? brief.urgency, specialty: brief.specialtyLabel ?? brief.specialty, questions: (brief.questions ?? []).map((q) => clean(q) ?? '').filter(Boolean) }
         : appointment.symptoms ? { described: clean(appointment.symptoms) ?? undefined } : null,
       allergies: [],
       chronicConditions: [],

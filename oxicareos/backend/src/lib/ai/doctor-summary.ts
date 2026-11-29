@@ -9,7 +9,7 @@ import { AssistantError } from './types';
  */
 
 export interface SummaryContext {
-  triage?: { described?: string; urgency?: string; specialty?: string; questions?: string[] } | null;
+  triage?: { described?: string; urgency?: string; specialty?: string; specialtyLabel?: string; questions?: string[] } | null;
   allergies: string[];
   chronicConditions: string[];
   recentDiagnoses: string[];

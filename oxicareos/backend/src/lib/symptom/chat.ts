@@ -34,7 +34,7 @@ Otherwise (or if questions_left is 0) return type "guidance":
 - message: 2 to 3 short sentences summarising what the person described, calm and cautious.
 - possible_causes: 1 to 3 common things these symptoms CAN be linked to, each phrased as a possibility, in plain words. Not a diagnosis. Never rare or frightening conditions unless the symptoms clearly point there.
 - urgency: emergency (needs help now), doctor_now (see a doctor today), doctor_soon (within a few days), home_watch (can watch for 2 to 3 days, see a doctor if not better). If unsure, choose the more serious level.
-- doctor: the kind of doctor to see. general if unsure. Babies and children: pediatrician.
+- doctor: the kind of doctor to see. Ear, nose, throat, sinus or hearing problems: ent. Skin rash, itching or acne: skin. Eye problems: eye. Bone, joint, back or sprain: orthopedic. Teeth or gums: dentist. Periods, pregnancy or women's health: gynecologist. Chest discomfort or heart: cardiologist. Stomach, acidity or digestion: gastro. Numbness, weakness or fits: neurologist. Low mood or anxiety: psychiatrist. Otherwise or if unsure: general. Babies and children: pediatrician.
 - watch_for: 2 to 4 signs that mean the person should see a doctor sooner.
 - ask_doctor: exactly 3 simple questions to ask the doctor.
 For type "question" set possible_causes, watch_for, ask_doctor to [] and urgency to home_watch. For type "guidance" set options to [].

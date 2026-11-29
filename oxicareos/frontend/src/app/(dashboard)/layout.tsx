@@ -8,6 +8,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { Spinner } from "@/components/ui";
 import { getSessionUser, homeFor, signOut, type SessionUser } from "@/lib/session";
 import { ApiError, authApi } from "@/lib/api";
+import { RealtimeFlags } from "@/lib/realtime";
 
 /** Pages limited to specific staff roles. The backend enforces the same rules. */
 const ROLE_ONLY: { prefix: string; roles: string[] }[] = [
@@ -31,7 +32,8 @@ const ROLE_ONLY: { prefix: string; roles: string[] }[] = [
 function redirectFor(user: SessionUser | null, pathname: string): string | null {
   if (!user) return "/login";
   const isPortal = pathname === "/portal" || pathname.startsWith("/portal/");
-  if (user.role === "PATIENT") return isPortal ? null : "/portal";
+  if (user.role === "PATIENT") return isPortal || pathname === "/patient/medvi" ? null : "/portal";
+  if (pathname === "/patient/medvi") return homeFor(user.role);
   if (isPortal) return homeFor(user.role);
   const rule = ROLE_ONLY.find((r) => pathname === r.prefix || pathname.startsWith(r.prefix + "/"));
   if (rule && !rule.roles.includes(user.role)) return homeFor(user.role);
@@ -83,6 +85,7 @@ export default function DashboardLayout({
 
   return (
     <FeatureFlagsProvider userId={user.id}>
+      <RealtimeFlags />
       <ToastProvider>
         <AppShell user={user}>{children}</AppShell>
       </ToastProvider>

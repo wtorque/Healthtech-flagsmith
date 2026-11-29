@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // OxiCareOS embeds MedVi; nothing may embed OxiCareOS (clickjacking on the admin switches).
+  headers: async () => [{ source: "/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }],
   // Pin the workspace root: a stray lockfile in the home folder otherwise makes Turbopack
   // treat the whole home directory as the project (slow first compile, hung dev server).
   turbopack: { root: __dirname },

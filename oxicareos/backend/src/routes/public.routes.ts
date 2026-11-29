@@ -64,6 +64,9 @@ router.get('/triage/status', safe(async (_req: Request, res: Response) => {
       aiPaused: flags.ops_ai_paused.enabled,
       aiAvailable: ollamaEnabled() && ai.provider !== 'rules_only' && !flags.ops_ai_paused.enabled,
       maxTurns: ai.max_guest_turns,
+      // Used by the sign-in page, which has no session to evaluate flags with.
+      // Seeded demo account: sent only while the flag is ON, and never from a production server.
+      demoLogin: flags.show_demo_button.enabled && process.env.NODE_ENV !== 'production' ? { email: 'admin@hospital.com', password: 'Admin@123456' } : null,
     },
   });
 }));

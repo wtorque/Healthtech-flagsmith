@@ -8,6 +8,7 @@ import { useFeature } from "@/lib/features";
 import { useToast } from "@/components/ui/toast";
 import { doctorName, type DoctorSummary } from "@/types/portal";
 import { ErrorCard, Notice, StatusBadge } from "@/components/portal/common";
+import { MedicineSafetyLink } from "@/components/portal/MedviHandoff";
 
 interface Prescription {
   id: string;
@@ -95,7 +96,18 @@ export default function PatientPrescriptionsPage() {
 
   return (
     <div className="animate-fadeIn" style={{ display: "grid", gap: 20 }}>
-      <PageHeader title="Prescriptions & pharmacy" subtitle="Prescriptions from your doctors, and pharmacy orders for them." />
+      <PageHeader
+        title="Prescriptions & pharmacy"
+        subtitle="Prescriptions from your doctors, and pharmacy orders for them."
+        actions={
+          // Medicines the patient is currently on: active, unexpired prescriptions.
+          <MedicineSafetyLink
+            names={(items ?? [])
+              .filter((rx) => rx.status === "ACTIVE" && (!rx.validUntil || new Date(rx.validUntil) >= new Date()))
+              .flatMap((rx) => rx.items.map((i) => i.medicine.name))}
+          />
+        }
+      />
       {ordering && (
         <Notice>
           <strong>Demonstration workflow.</strong> Orders go to the hospital pharmacy for verification against your prescription. Actual dispensing depends on a licensed pharmacy partner and applicable prescription rules. Only prescribed medicines can be requested.

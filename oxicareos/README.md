@@ -75,6 +75,106 @@ Key properties:
 
 ---
 
+## Unified OxiCareOS + MedVi Flagsmith Architecture
+
+MedVi (`medvi/health-report-app`, its own git repository) stays a separate app. The two share one
+Flagsmith environment and a narrow bridge. Design: [`docs/unified-care-suite.md`](docs/unified-care-suite.md).
+
+```
+OxiCareOS web :3000 ──REST──▶ OxiCareOS API :5050 ──Admin API──▶ Flagsmith (one environment)
+      │    ▲                          │ server SDK ◀───────────────────┤
+      │    └──── Socket.IO flags:updated                               │
+      │ iframe + postMessage                                           │
+      ▼                                                                │
+MedVi web + API :5173 ───── client SDK (browser) and server SDK ◀──────┘
+```
+
+**Shared environment.** OxiCareOS evaluates server-side with the `ser.` key. MedVi uses the
+environment's client-side key in the browser and a `ser.` key on its server.
+
+**Mission Control** (Settings, admins only), served by `/api/flagsmith-control`:
+
+| Call | Does |
+|---|---|
+| `GET /flags` | Lists flags with their environment-default state |
+| `PATCH /flags/:featureName` | Changes `enabled` or the remote config value (works with v1 and v2 feature versioning) |
+| `POST /emergency-ai-toggle` | Pauses or resumes all AI |
+
+Each change is audit-logged, re-read by the server SDK and sent as Socket.IO `flags:updated`, so open
+screens update without a reload. Only administrators receive config values.
+
+**Emergency AI kill switch.** `ops_ai_paused` stops model calls in both apps: Ollama (guest triage,
+patient assistant, doctor summary) and Gemini (explainer, symptom guide, translator; MedVi answers
+`503 AI_PAUSED`). Emergency screening and medicine safety checks keep working. If Flagsmith cannot
+be reached the switch reads OFF.
+
+**Handoff without patient identifiers.**
+
+| Direction | What crosses |
+|---|---|
+| Patient portal to MedVi | `embed`, `mode`, and for the safety check `drugs` (medicine names only) |
+| OxiCareOS to MedVi | `FLAGSMITH_REFRESH` message with flag name and state |
+| MedVi to OxiCareOS | `OPEN_OXICARE_BOOKING` with an urgency tier, which opens `/triage` |
+
+Both sides check the message origin. Medicine names are health information and stay in the page
+address, so they can remain in browser history.
+
+### Flags
+
+| Flag | Type | Used by | If unreachable |
+|---|---|---|---|
+| `patient_report_access_experiment` | A/B (`A` / `B`) | OxiCareOS reports | OFF, control |
+| `triage_handoff_cta_experiment` | A/B (`book_nearest` / `share_and_book`) | OxiCareOS triage | OFF, control |
+| `exp_result_layout` | A/B (`summary_first` / `urgency_first`) | MedVi results | `summary_first` |
+| `ops_ai_paused` | Kill switch | Both | OFF |
+| `doctor_ai_summary` | Segment `pilot_hospitals` (`hospital_id` IN hosp_hyd_01, hosp_hyd_02) | OxiCareOS doctor | OFF |
+| `triage_ai_config` | Remote config JSON `{"provider":"ollama"\|"rules_only","max_guest_turns":8,"temperature":0.2}` | OxiCareOS triage | defaults |
+| `hospital_ranking_weights` | Remote config JSON `{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}` | OxiCareOS triage | defaults |
+| `patient_ai_assistant` | Switch | OxiCareOS portal | OFF |
+| `diagnostic_booking`, `pharmacy_ordering` | Switch | OxiCareOS portal | ON |
+| `guest_triage_entry` | Switch | OxiCareOS front door | ON |
+| `legacy_static_modules` | Switch | OxiCareOS old sample pages | OFF |
+| `medvi_report_explainer` | Switch | Portal explainer and translator bridge | ON |
+| `medvi_medicine_safety` | Switch | Portal medicine safety bridge | ON |
+| `show_demo_button` | Switch | Demo sign-in box on the login page | OFF |
+| `release_report_compare`, `release_symptom_chat`, `release_doctor_interpreter` | Release | MedVi features | OFF |
+| `release_hospital_dashboard` | Release | MedVi "Book Nearest Doctor on OxiCareOS" button | OFF |
+
+### Setup and run both apps
+
+`npm run flagsmith:provision` (in `backend/`) creates any missing flag without changing existing ones.
+
+`backend/.env`:
+
+```bash
+FLAGSMITH_SERVER_KEY=ser.…            # Environment settings → SDK keys → server-side
+FLAGSMITH_MASTER_API_KEY=…            # Organisation API key, or Account → Keys token
+FLAGSMITH_PROJECT_ID=…                # number in the dashboard URL /project/<ID>/
+FLAGSMITH_ENV_KEY=…                   # client-side environment key
+```
+
+`frontend/.env.local`: `NEXT_PUBLIC_MEDVI_URL=http://localhost:5173`
+
+`medvi/health-report-app/.env`:
+
+```bash
+PORT=5173
+GEMINI_API_KEY=…                      # or LLM_PROVIDER=mock for the offline demo
+FLAGSMITH_SERVER_KEY=ser.…
+VITE_FLAGSMITH_ENVIRONMENT_KEY=…      # same value as FLAGSMITH_ENV_KEY
+OXICARE_ORIGIN=http://localhost:3000
+VITE_OXICARE_URL=http://localhost:3000
+```
+
+```bash
+ollama serve                                       # terminal 1, if not already running
+cd backend && PORT=5050 npm run dev                # terminal 2
+cd frontend && npm run dev                         # terminal 3, http://localhost:3000
+cd medvi/health-report-app && npm run dev          # terminal 4, http://localhost:5173
+```
+
+---
+
 ## Quick start (macOS / Linux)
 
 Prerequisites: Node.js 20+, npm, and optionally [Ollama](https://ollama.com) for the AI assistant.
@@ -110,19 +210,7 @@ FLAGSMITH_SERVER_KEY="ser.xxxxxxxx"   # server-side key, never commit
 FLAGSMITH_ENABLE_EVENTS=true
 ```
 
-| Feature | Type | Fallback |
-|---|---|---|
-| `patient_report_access_experiment` | Multivariate `A` / `B` | OFF (control, untracked) |
-| `patient_ai_assistant` | Standard | OFF |
-| `doctor_ai_summary` | Standard, ON for segment `pilot_hospitals` (`hospital_id` IN hosp_hyd_01, hosp_hyd_02) | OFF |
-| `diagnostic_booking` | Standard | ON |
-| `pharmacy_ordering` | Standard | ON |
-| `guest_triage_entry` | Standard | ON |
-| `triage_ai_config` | Remote config JSON `{"provider":"ollama"\|"rules_only","max_guest_turns":8,"temperature":0.2}` | defaults |
-| `hospital_ranking_weights` | Remote config JSON `{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}` | defaults |
-| `triage_handoff_cta_experiment` | Multivariate `book_nearest` / `share_and_book`, 50/50 | OFF (control, untracked) |
-| `ops_ai_paused` | Kill switch | OFF |
-| `legacy_static_modules` | Standard (old sample-data pages) | OFF |
+The complete flag table is in [Unified architecture](#unified-oxicareos--medvi-flagsmith-architecture).
 
 Never behind a flag: red-flag detection, masking, the medicine gate and the AI dose filter.
 
@@ -154,8 +242,9 @@ Contract and details: [`docs/ai-assistant-contract.md`](docs/ai-assistant-contra
 ### Tests and builds
 
 ```bash
-cd backend  && npm run build && npm test     # 208 tests (needs the oxicare_os_test database)
-cd frontend && npm test && npm run build     # 8 tests; production build, 32 routes
+cd backend  && npm run build && npm test     # 238 tests (needs the oxicare_os_test database)
+cd frontend && npm test && npm run build     # 15 tests; production build, 34 routes
+cd medvi/health-report-app && npm test && npm run typecheck && npm run build   # 162 tests
 ```
 
 ---

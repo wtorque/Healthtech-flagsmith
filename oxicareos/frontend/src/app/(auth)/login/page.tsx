@@ -2,7 +2,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -22,6 +22,14 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  // Demo sign-in details are shown only while the `show_demo_button` flag is ON.
+  const [demo, setDemo] = useState<{ email: string; password: string } | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE}/public/triage/status`)
+      .then((r) => r.json())
+      .then((r) => setDemo(r?.data?.demoLogin ?? null))
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,7 +462,7 @@ export default function LoginPage() {
         </div>
 
         {/* Demo credentials */}
-        <div
+        {demo && <div
           style={{
             marginTop: "24px",
             padding: "14px 16px",
@@ -468,13 +476,24 @@ export default function LoginPage() {
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
             <p style={{ fontSize: "12px", color: "#94A3B8" }}>
-              Admin: <span style={{ color: "#0F172A", fontWeight: "500" }}>admin@hospital.com</span>
+              Admin: <span style={{ color: "#0F172A", fontWeight: "500" }}>{demo.email}</span>
             </p>
             <p style={{ fontSize: "12px", color: "#94A3B8" }}>
-              Password: <span style={{ color: "#0F172A", fontWeight: "500" }}>Admin@123456</span>
+              Password: <span style={{ color: "#0F172A", fontWeight: "500" }}>{demo.password}</span>
             </p>
           </div>
-        </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ marginTop: 10 }}
+            onClick={() => {
+              setEmail(demo.email);
+              setPassword(demo.password);
+            }}
+          >
+            Use demo admin login
+          </button>
+        </div>}
 
         {/* Footer */}
         <p style={{ textAlign: "center", marginTop: "24px", fontSize: "12px", color: "#94A3B8" }}>

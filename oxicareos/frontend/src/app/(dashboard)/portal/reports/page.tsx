@@ -10,6 +10,7 @@ import { TraditionalReportList } from "@/components/reports/TraditionalReportLis
 import { GuidedReportAccess } from "@/components/reports/GuidedReportAccess";
 import { ReportBody, useReportOpener } from "@/components/reports/report-shared";
 import { UploadReportCard } from "@/components/portal/UploadReportCard";
+import { ExplainReportLink } from "@/components/portal/MedviHandoff";
 import type { ReportSummary } from "@/types/portal";
 
 const EXPERIMENT = "patient_report_access_experiment";
@@ -77,7 +78,12 @@ export default function PatientReportsPage() {
       <PageHeader
         title="My reports"
         subtitle="Lab results and documents from your care at OxicareOS, plus reports you upload."
-        actions={<UploadReportCard onUploaded={load} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <ExplainReportLink />
+            <UploadReportCard onUploaded={load} />
+          </div>
+        }
       />
 
       {error ? (

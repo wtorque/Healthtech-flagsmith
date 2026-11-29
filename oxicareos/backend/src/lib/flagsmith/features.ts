@@ -21,6 +21,10 @@ export const FEATURES = {
   // ── Operations ──
   ops_ai_paused: { fallbackEnabled: false, description: 'Kill switch: pause all AI; deterministic rules keep working' },
   legacy_static_modules: { fallbackEnabled: false, description: 'Old staff pages that still show sample data' },
+  // ── MedVi bridge ──
+  medvi_report_explainer: { fallbackEnabled: true, description: 'Embedded MedVi report explainer and translator' },
+  medvi_medicine_safety: { fallbackEnabled: true, description: 'Embedded MedVi medicine safety check' },
+  show_demo_button: { fallbackEnabled: false, description: 'Quick demo sign-in on the login page' },
 } as const;
 
 export type FeatureName = keyof typeof FEATURES;

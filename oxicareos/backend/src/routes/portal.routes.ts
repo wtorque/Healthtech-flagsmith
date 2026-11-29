@@ -7,6 +7,7 @@ import { PatientRequest, requirePatient, CONSENT_SCOPES, ConsentScope, hasConsen
 import { listReportsForPatient, getReportForPatient, REPORT_CATEGORIES, summarizeDocument } from '../lib/reports';
 import { detectFileType, MAX_UPLOAD_BYTES, pathForKey, safeFileName, storeFile } from '../lib/uploads';
 import { requireFeature } from '../lib/flagsmith/evaluate';
+import { getFlagProvider } from '../lib/flagsmith/client';
 import { recordServerEvent } from '../lib/experiments/events';
 import { REPORT_ACCESS_EXPERIMENT, TRIAGE_CTA_EXPERIMENT } from '../lib/experiments/registry';
 import { protectText } from '../lib/symptom/privacy';
@@ -714,6 +715,12 @@ router.post('/ai/conversations/:id/messages', requireFeature('patient_ai_assista
         data: { conversationId: conversation.id, role: 'SYSTEM', content: EMERGENCY_GUIDANCE, emergencyFlag: true },
       });
       res.json({ success: true, data: { userMessage, replies: [system], emergency: true } });
+      return;
+    }
+
+    // Kill switch: checked after the emergency screen, which must keep working while AI is paused.
+    if ((await getFlagProvider().getEnvironmentFlags()).ops_ai_paused.enabled) {
+      res.status(503).json({ success: false, code: 'AI_PAUSED', message: 'AI features are paused by the operations team. Your message was saved.', data: { userMessage } });
       return;
     }
 

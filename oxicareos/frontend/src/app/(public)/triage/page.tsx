@@ -77,6 +77,12 @@ export default function TriagePage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState(false);
   const [isPatient, setIsPatient] = useState(false);
+  // MedVi judged this urgent: say so before anything else.
+  const [medviEmergency, setMedviEmergency] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setMedviEmergency(q.get("from") === "medvi" && q.get("urgency") === "tier3"); // eslint-disable-line react-hooks/set-state-in-effect -- reads the address once mounted
+  }, []);
 
   // Intake: the chat asks one question at a time (age → pregnancy → long-term illness → symptoms).
   type IntakeStep = "age" | "pregnant" | "condAsk" | "condPick" | "done";
@@ -345,6 +351,11 @@ export default function TriagePage() {
         </div>
       )}
 
+      {medviEmergency && (
+        <Banner tone="emergency" title={t.emergencyStrip}>
+          <a className="font-semibold text-critical underline" href={`tel:${HELPLINE.emergency}`}>{t.call(HELPLINE.emergency)}</a>
+        </Banner>
+      )}
       <Banner tone="info">{t.notDoctor} {t.noNames}</Banner>
       {status?.aiPaused && <Banner tone="warning">{t.aiPausedNote}</Banner>}
 

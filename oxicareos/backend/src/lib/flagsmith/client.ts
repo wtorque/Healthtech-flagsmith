@@ -32,6 +32,8 @@ export interface FlagProvider {
   getEnvironmentFlags(): Promise<EvaluatedFlags>;
   trackExposure(feature: FeatureName, subjectId: string, value: string, metadata: Record<string, unknown>): void;
   trackEvent(event: string, subjectId: string, metadata: Record<string, unknown>): void;
+  /** Re-read flags now (after a change made through the Admin API). */
+  refresh?(): Promise<void>;
 }
 
 export function fallbackFlags(): EvaluatedFlags {
@@ -160,6 +162,12 @@ class FlagsmithProvider implements FlagProvider {
     } catch (error) {
       console.error('[Flagsmith] trackEvent failed:', (error as Error).message);
     }
+  }
+
+  async refresh(): Promise<void> {
+    this.cache.clear();
+    this.envCache = undefined;
+    if (this.mode === 'local') await this.client?.updateEnvironment();
   }
 
   async close(): Promise<void> {

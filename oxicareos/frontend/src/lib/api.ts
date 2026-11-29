@@ -62,6 +62,40 @@ function handleUnauthorized(endpoint: string) {
   window.location.href = "/login?expired=1";
 }
 
+// ── Flagsmith Mission Control (ADMIN) ─────────
+export interface ControlFlag {
+  name: string;
+  description: string;
+  featureId: number;
+  featureStateId: number;
+  enabled: boolean;
+  value: string | null;
+}
+/** Mounted beside, not under, the versioned API. */
+const CONTROL_BASE = API_BASE.replace(/\/api\/v1\/?$/, "/api/flagsmith-control");
+
+async function controlFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${CONTROL_BASE}${endpoint}`, { ...options, credentials: "include", headers: { "Content-Type": "application/json", ...getAuthHeader() } });
+  } catch {
+    throw new ApiError("Unable to reach the server.", 0, "NETWORK");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401) handleUnauthorized(endpoint);
+    throw new ApiError(data.message || "Request failed", response.status, data.code, data.data, data.errors);
+  }
+  return data as T;
+}
+
+export const flagControlApi = {
+  list: () => controlFetch<{ flags: ControlFlag[] }>("/flags"),
+  update: (name: string, change: { enabled?: boolean; value?: string | null }) =>
+    controlFetch<{ flag: ControlFlag }>(`/flags/${encodeURIComponent(name)}`, { method: "PATCH", body: JSON.stringify(change) }),
+  emergencyAi: (pause: boolean) => controlFetch<{ ops_ai_paused: boolean }>("/emergency-ai-toggle", { method: "POST", body: JSON.stringify({ pause }) }),
+};
+
 async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}

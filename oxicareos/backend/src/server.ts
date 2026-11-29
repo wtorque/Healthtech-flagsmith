@@ -39,6 +39,7 @@ import clinicalRoutes from './routes/clinical.routes';
 import experimentRoutes, { featureRouter } from './routes/experiment.routes';
 import webhookRoutes from './routes/webhook.routes';
 import publicRoutes from './routes/public.routes';
+import flagsmithControlRoutes from './routes/flagsmithControl.routes';
 import { closeFlagProvider } from './lib/flagsmith/client';
 
 const app = express();
@@ -164,6 +165,9 @@ app.use(`${API_PREFIX}/features`, featureRouter); // Flagsmith-evaluated flags f
 app.use(`${API_PREFIX}/experiments`, experimentRoutes);
 app.use(`${API_PREFIX}/public`, publicRoutes); // zero-auth front door: triage, nearest doctors, guest experiment
 app.use(`${API_PREFIX}/webhooks`, webhookRoutes); // Flagsmith governance webhooks (HMAC verified, no auth)
+
+// Flagsmith Mission Control (ADMIN only): same per-user limit as the versioned API.
+app.use('/api/flagsmith-control', rateLimitMiddleware(Number(process.env.RATE_LIMIT_MAX) || 600, 900), flagsmithControlRoutes);
 
 // 404 handler
 app.use((_req, res) => {

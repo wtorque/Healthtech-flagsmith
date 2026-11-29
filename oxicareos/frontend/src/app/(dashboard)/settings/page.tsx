@@ -5,6 +5,7 @@ import { authApi } from "@/lib/api";
 import { PageHeader, Skeleton } from "@/components/ui";
 import { ErrorCard } from "@/components/portal/common";
 import { useToast } from "@/components/ui/toast";
+import { FlagsmithControlPanel } from "@/components/admin/FlagsmithControlPanel";
 import { Button, Card, CardHeader, ThemeSwitcher } from "@/ui";
 
 // Account settings. Only settings the system really supports are shown here: profile details are
@@ -164,6 +165,8 @@ export default function SettingsPage() {
           </>
         )}
       </Card>
+
+      {me?.role === "ADMIN" && <FlagsmithControlPanel />}
 
       <Card>
         <CardHeader title="Password" />

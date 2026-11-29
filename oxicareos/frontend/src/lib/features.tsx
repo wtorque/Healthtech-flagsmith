@@ -16,7 +16,10 @@ export type FeatureName =
   | "pharmacy_ordering"
   | "guest_triage_entry"
   | "ops_ai_paused"
-  | "legacy_static_modules";
+  | "legacy_static_modules"
+  | "medvi_report_explainer"
+  | "medvi_medicine_safety"
+  | "show_demo_button";
 
 interface FlagState {
   flags: Partial<Record<FeatureName, { enabled: boolean; source: string }>>;

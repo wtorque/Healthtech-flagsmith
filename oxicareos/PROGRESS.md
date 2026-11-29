@@ -23,12 +23,42 @@ after every major update or task. Newest entry first.
 | AI health assistant | ✅ | **Live via local Ollama (`qwen3.5:4b`)**. Consent, emergency screen before the LLM, guardrails and no identifiers verified end-to-end. Still needs `patient_ai_assistant` ON in Flagsmith to show in the UI |
 | AI doctor summary | ❌ | Flag wired; shows "not connected" |
 | Security baseline | ✅ | Staff-only modules, admin-only register, validation, audit logs |
-| Automated tests | ✅ | Backend 227/227, frontend 13/13, production build 33/33 routes (2026-11-29) |
+| Automated tests | ✅ | Backend 238/238, frontend 15/15, production build 34/34 routes; MedVi 162/162 (2026-11-29) |
 | Browser walkthrough of UI | 🟡 | Headless-Chrome page loads by Claude per role. No human click-through yet: you do U1 §5 + demo flow |
 | Dashboard, appointments, billing, chat, settings | ✅ | Live API data |
 | Old static pages (doctors, reports) | ❌ | Still sample data, labelled as such; hidden unless `legacy_static_modules` is ON |
 | UI redesign ("Clarity" design system) | 🟡 | **U1 built and reviewed** (tokens, themes, `src/ui`, adaptive shell). Waiting on your test run. U2–U5 not started. |
 | Theme (System / Light / Dark) | 🟡 | Built; needs your test run |
+
+---
+
+## 2026-11-29 — Unified Care Suite: OxiCareOS + MedVi
+
+Design: `docs/unified-care-suite.md`.
+
+**Added**
+- ✅ **Mission Control** (Settings, admin): live flag list, toggles, config value editing, emergency "Pause All AI". Works with v2 feature versioning. Audited; pushed to open screens over Socket.IO.
+- ✅ **Kill switch** now also stops the patient AI assistant (it did not before) and MedVi's AI endpoints.
+- ✅ **Bridge:** `/patient/medvi`, report and medicine-safety buttons, booking back to `/triage`. No patient identifiers cross.
+- ✅ **MedVi:** standalone medicine safety view, "Book Nearest Doctor" button, framing limited to OxiCareOS.
+- ✅ `show_demo_button` now controls the demo sign-in box; the password is no longer in the browser bundle.
+
+**Verified (by Claude):** tests and builds above. Headless Chrome: bridge render, flag change reaching the MedVi frame, booking return, admin toggles and emergency pause (against a local mock of the Admin API). Live Flagsmith: flag **reading** only.
+
+**Not verified or not done**
+- ✅ Real write to Flagsmith (v2 versioning) from Mission Control. Apps follow about 15 s later.
+- ❌ Gemini with a real key (demo mode used).
+- ✅ `medvi_*`, MedVi `release_*` and `exp_result_layout` created with `flagsmith:provision` (19 flags, all ON except where changed by hand).
+- 🟡 New Hindi and Telugu strings need a native speaker's review.
+- 🟡 Medicine names in `?drugs=` can reach web server logs.
+- 🟡 The admin key grants more than this one environment needs.
+- 🟡 Security review: 6 findings (1 medium, 5 low), fixes not sent back for a second review.
+
+**👤 Waiting on you**
+1. Turn `ops_ai_paused` OFF (Resume All AI) before the demo.
+2. Fill the `.env` values listed in the README.
+3. Revoke the pasted Flagsmith account token and create a new key.
+4. Review and merge MedVi's `feat/oxicare-bridge` branch.
 
 ---
 

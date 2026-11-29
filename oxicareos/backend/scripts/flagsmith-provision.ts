@@ -36,6 +36,15 @@ const FEATURES = [
   { name: 'triage_handoff_cta_experiment', type: 'MULTIVARIATE', control: 'book_nearest', variant: 'share_and_book', enabled: true, description: 'A/B: booking call-to-action after triage (book_nearest vs share_and_book)' },
   { name: 'ops_ai_paused', type: 'STANDARD', enabled: false, description: 'Kill switch: pause all AI. Red flags, masking and medicine rules keep working.' },
   { name: 'legacy_static_modules', type: 'STANDARD', enabled: false, description: 'Old staff pages that still show sample data (off for the demo)' },
+  // MedVi bridge (OxiCareOS) and MedVi's own flags, in the same project so one panel controls both.
+  { name: 'medvi_report_explainer', type: 'STANDARD', enabled: true, description: 'Embedded MedVi report explainer and translator' },
+  { name: 'medvi_medicine_safety', type: 'STANDARD', enabled: true, description: 'Embedded MedVi medicine safety check' },
+  { name: 'show_demo_button', type: 'STANDARD', enabled: false, description: 'Quick demo sign-in on the login page' },
+  { name: 'release_report_compare', type: 'STANDARD', enabled: true, description: 'MedVi: compare two reports' },
+  { name: 'release_symptom_chat', type: 'STANDARD', enabled: true, description: 'MedVi: symptom guide' },
+  { name: 'release_doctor_interpreter', type: 'STANDARD', enabled: true, description: 'MedVi: doctor-patient translator' },
+  { name: 'release_hospital_dashboard', type: 'STANDARD', enabled: true, description: 'MedVi: "Book Nearest Doctor on OxiCareOS" button' },
+  { name: 'exp_result_layout', type: 'MULTIVARIATE', control: 'summary_first', variant: 'urgency_first', enabled: true, description: 'MedVi A/B: order of the result cards' },
 ] as const;
 
 const DEMO_OVERRIDES: Record<string, 'A' | 'B'> = {

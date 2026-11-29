@@ -10,11 +10,11 @@ import { ApiError, translateText } from '@/lib/api';
 import { FLAG, EVENT } from '@/lib/flags';
 import { APP_NAME } from '@/lib/brand';
 
-const card = 'rounded-2xl border border-border bg-card';
+const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
 const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
-const btnSecondary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-foreground bg-transparent px-4 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
+const btnSecondary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border-2 border-foreground bg-transparent px-4 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
 const btnCall = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#9B1C14] px-6 text-lg font-bold text-white hover:brightness-110';
-const kicker = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
+const kicker = 'font-mono text-xs font-semibold uppercase tracking-[0.1em] text-primary';
 
 type Who = 'patient' | 'doctor';
 interface Item {
@@ -140,15 +140,16 @@ export default function TranslatorPage() {
   };
 
   const header = (
-    <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur print:hidden">
+    <header className="sticky top-0 z-20 bg-background/90 backdrop-blur print:hidden">
       <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-8">
         <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
-          <div className="text-base font-bold tracking-tight sm:text-xl">{APP_NAME}</div>
+          <ShieldCheck className="h-8 w-8 text-primary" />
+          <div className="font-display text-[1.7rem] font-semibold leading-none">{APP_NAME}</div>
         </a>
-        <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 sm:gap-1">
+        <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 rounded-full bg-muted p-1">
           {LANGS.map((l) => (
             <button key={l} role="radio" aria-checked={ui === l} onClick={() => setUi(l)} data-testid={`button-lang-${l}`}
-              className={`min-h-11 rounded-full px-2 text-[15px] font-semibold sm:px-3.5 sm:text-base ${ui === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={`min-h-11 rounded-full px-4 text-base font-semibold ${ui === l ? 'bg-foreground text-background' : 'text-foreground hover:bg-card'}`}>
               {dictionaries[l].langName}
             </button>
           ))}
@@ -188,22 +189,22 @@ export default function TranslatorPage() {
       {header}
       <main className="mx-auto max-w-3xl space-y-4 px-4 pb-48 pt-4 md:px-8 print:hidden">
         <a href="#" className="inline-flex min-h-11 items-center gap-2 text-base font-semibold text-primary"><ArrowLeft className="h-5 w-5" />{c.home}</a>
-        <h1 className="font-display text-[2.2rem] font-bold leading-tight md:text-5xl">{c.title}</h1>
+        <h1 className="font-display text-[2.2rem] font-semibold leading-tight tracking-tight md:text-5xl">{c.title}</h1>
 
-        <div className="grid grid-cols-2 gap-3">
-          {langPicker('lang-patient', c.patientLang, patientLang, setPatientLang)}
-          {langPicker('lang-doctor', c.doctorLang, doctorLang, setDoctorLang)}
-        </div>
         <div className={`${card} space-y-2 p-4`}>
           <p className="text-lg">{c.intro}</p>
           <p className="flex gap-2 text-base font-semibold"><Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" />{c.consent}</p>
           <p className="text-sm text-muted-foreground" data-testid="wipe-note">{c.wipeNote(WIPE_AFTER_MS / 60000)}</p>
         </div>
 
+        <div className="grid grid-cols-2 gap-3">
+          {langPicker('lang-patient', c.patientLang, patientLang, setPatientLang)}
+          {langPicker('lang-doctor', c.doctorLang, doctorLang, setDoctorLang)}
+        </div>
         {sameLang && <p role="alert" className="font-semibold text-[#A3361B]" data-testid="same-lang">{c.sameLang}</p>}
 
         {redFlag && (
-          <div role="alert" className="space-y-3 rounded-2xl border-2 border-[#9B1C14] bg-[#FBE0DE] p-4 text-[#5E110C]" data-testid="redflag-banner" data-kind={redFlag.kind}>
+          <div role="alert" className="space-y-3 rounded-3xl border-2 border-[#9B1C14] bg-[#FBE0DE] p-4 text-[#5E110C]" data-testid="redflag-banner" data-kind={redFlag.kind}>
             <p className="text-lg font-bold">{redFlag.kind === 'mental' ? t.chat.mentalTitle : t.chat.emergencyTitle}</p>
             <p>{redFlag.kind === 'mental' ? t.chat.mentalText : t.chat.emergencyText}</p>
             <div className="flex flex-wrap gap-2">
@@ -218,7 +219,7 @@ export default function TranslatorPage() {
         <section className="space-y-3" data-testid="conversation">
           {items.length === 0 && <p className="py-4 text-center text-lg text-muted-foreground" data-testid="empty">{deleted ? c.deleted : c.empty}</p>}
           {items.map((it) => (
-            <article key={it.id} className={`${card} space-y-3 p-4 ${it.who === 'patient' ? '' : 'border-border bg-secondary'}`} data-testid="item" data-who={it.who}>
+            <article key={it.id} className={`${card} space-y-3 p-4 ${it.who === 'patient' ? '' : 'border-[#CCD8EA] bg-[#F3F7FC]'}`} data-testid="item" data-who={it.who}>
               <div className="flex items-center justify-between gap-2">
                 <span className={kicker}>{label(it.who)} · {dictionaries[it.from].langName}</span>
                 <span className="text-sm text-muted-foreground">{time(it.at)}</span>
@@ -272,7 +273,7 @@ export default function TranslatorPage() {
       </main>
 
       {warning && (
-        <div role="alert" className="fixed inset-x-0 bottom-28 z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#C2561A] bg-[#FDE8D8] px-4 py-3 text-[#6B2A08] shadow-lg print:hidden" data-testid="wipe-warning">
+        <div role="alert" className="fixed inset-x-0 bottom-28 z-40 mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-[#C2561A] bg-[#FDE8D8] px-4 py-3 text-[#6B2A08] shadow-lg print:hidden" data-testid="wipe-warning">
           <span className="text-lg font-bold">{c.wipeWarn(secondsLeft)}</span>
           <span className="flex gap-2">
             <button className={btnSecondary} onClick={() => window.print()}>{c.save}</button>
@@ -292,7 +293,7 @@ export default function TranslatorPage() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-sm">
+          <div className="flex items-center gap-2 rounded-full border border-border bg-card p-1.5 pl-5 shadow-[0_14px_30px_-10px_rgba(20,32,27,.35)]">
             <label htmlFor="translator-input" className="sr-only">{c.whoSays}</label>
             <input id="translator-input" data-testid="translator-input" value={draft} maxLength={MAX_TRANSLATE_CHARS} autoComplete="off"
               placeholder={c.placeholder} onChange={(e) => setDraft(e.target.value)} className="min-w-0 flex-1 bg-transparent text-lg outline-none" />

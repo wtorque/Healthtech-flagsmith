@@ -15,7 +15,7 @@ async function render(file, size, maskable = false) {
   await page.setViewportSize({ width: size, height: size });
   // Maskable icons need the logo inside the central safe zone on a full bleed.
   const inner = maskable
-    ? `<div style="width:100%;height:100%;background:#171717;display:grid;place-items:center"><div style="width:72%;height:72%">${svg.replace('<svg ', '<svg style="width:100%;height:100%" ')}</div></div>`
+    ? `<div style="width:100%;height:100%;background:#206A59;display:grid;place-items:center"><div style="width:72%;height:72%">${svg.replace('<svg ', '<svg style="width:100%;height:100%" ')}</div></div>`
     : svg.replace('<svg ', '<svg style="width:100%;height:100%" ');
   await page.setContent(`<html><body style="margin:0;width:${size}px;height:${size}px">${inner}</body></html>`);
   await page.screenshot({ path: root + 'public/icons/' + file, omitBackground: !maskable });

@@ -8,13 +8,13 @@ import { SAMPLE_REPORT, SAMPLE_REPORT_AFTER } from '@/lib/samples';
 import { FLAG } from '@/lib/flags';
 import { APP_NAME } from '@/lib/brand';
 
-const card = 'rounded-2xl border border-border bg-card';
+const card = 'rounded-3xl border border-border bg-card shadow-[0_18px_40px_-28px_rgba(20,32,27,.3)]';
 const btnPrimary = 'inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-primary px-7 text-lg font-semibold text-primary-foreground transition-transform active:scale-[.98] hover:brightness-110 disabled:opacity-50';
-const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-foreground bg-transparent px-5 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
+const btnSecondary = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-2 border-foreground bg-transparent px-5 text-base font-semibold text-foreground hover:bg-muted disabled:opacity-50';
 
 const TREND_STYLE: Record<Trend, string> = {
   better: 'bg-[#E2F1E6] text-[#1D6B3A]',
-  same: 'bg-secondary text-foreground',
+  same: 'bg-[#E1ECF7] text-[#1E4E86]',
   worse: 'bg-[#FBE4DD] text-[#A3361B]',
 };
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
@@ -72,12 +72,13 @@ export default function ComparePage() {
       <header className="sticky top-0 z-20 bg-background/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
           <a href="#" className="flex items-center gap-2.5" data-testid="link-home">
-            <div className="text-base font-bold tracking-tight sm:text-xl">{APP_NAME}</div>
+            <ShieldCheck className="h-8 w-8 text-primary" />
+            <div className="font-display text-[1.7rem] font-semibold leading-none">{APP_NAME}</div>
           </a>
-          <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 sm:gap-1">
+          <div role="radiogroup" aria-label={t.languageLabel} className="flex gap-0.5 rounded-full bg-muted p-1">
             {(['en', 'hi', 'te'] as Lang[]).map((l) => (
               <button key={l} role="radio" aria-checked={lang === l} onClick={() => setLang(l)} data-testid={`button-lang-${l}`}
-                className={`min-h-11 rounded-full px-2 text-[15px] font-semibold sm:px-3.5 sm:text-base ${lang === l ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                className={`min-h-11 rounded-full px-4 text-base font-semibold ${lang === l ? 'bg-foreground text-background' : 'text-foreground hover:bg-card'}`}>
                 {dictionaries[l].langName}
               </button>
             ))}

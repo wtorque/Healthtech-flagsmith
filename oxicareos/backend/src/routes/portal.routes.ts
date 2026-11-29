@@ -8,7 +8,9 @@ import { listReportsForPatient, getReportForPatient, REPORT_CATEGORIES, summariz
 import { detectFileType, MAX_UPLOAD_BYTES, pathForKey, safeFileName, storeFile } from '../lib/uploads';
 import { requireFeature } from '../lib/flagsmith/evaluate';
 import { recordServerEvent } from '../lib/experiments/events';
-import { REPORT_ACCESS_EXPERIMENT } from '../lib/experiments/registry';
+import { REPORT_ACCESS_EXPERIMENT, TRIAGE_CTA_EXPERIMENT } from '../lib/experiments/registry';
+import { protectText } from '../lib/symptom/privacy';
+import { DOCTORS } from '../lib/symptom/contract';
 import { screenForEmergency, EMERGENCY_GUIDANCE } from '../lib/ai/red-flags';
 import { AssistantError, getAssistantClient } from '../lib/ai/assistant-client';
 import { redactIdentifiers } from '../lib/ai/redact';
@@ -192,6 +194,73 @@ router.post('/consultations', async (req: PatientRequest, res: Response) => {
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(res, error);
     res.status(500).json({ success: false, message: 'Failed to request consultation' });
+  }
+});
+
+// ── Booking from the guest symptom check (docs/blueprint/PRD.md §3, the Bridge) ──
+
+const maskText = (t: string, max: number) => protectText(t).maskedText.slice(0, max);
+const triageBookingSchema = z.object({
+  doctorId: z.string().uuid(),
+  slotTime: z.string().datetime({ offset: true }).transform((v) => new Date(v)),
+  consentAccepted: z.literal(true, { errorMap: () => ({ message: 'Consent is required to share the summary' }) }),
+  anonId: z.string().uuid().optional(),
+  brief: z.object({
+    described: z.string().trim().min(3).max(800),
+    urgency: z.enum(['emergency', 'doctor_now', 'doctor_soon', 'home_watch']),
+    tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    specialty: z.enum(DOCTORS),
+    specialtyLabel: z.string().max(60).optional(),
+    questions: z.array(z.string().trim().max(200)).max(3).default([]),
+  }),
+});
+
+// POST /api/v1/me/triage-bookings — commit a booking with the CONSENTED, masked triage brief
+router.post('/triage-bookings', async (req: PatientRequest, res: Response) => {
+  try {
+    const body = triageBookingSchema.parse(req.body);
+    const now = Date.now();
+    if (body.slotTime.getTime() < now - 5 * 60_000 || body.slotTime.getTime() > now + 30 * 86_400_000) {
+      res.status(400).json({ success: false, message: 'Choose a time within the next 30 days' });
+      return;
+    }
+    const doctor = await prisma.doctor.findFirst({ where: { id: body.doctorId, isAvailable: true } });
+    if (!doctor) {
+      res.status(404).json({ success: false, message: 'Doctor not available' });
+      return;
+    }
+    // Never trust the browser's masking: mask again before anything is stored for the doctor.
+    const brief = {
+      described: maskText(body.brief.described, 800),
+      urgency: body.brief.urgency,
+      tier: body.brief.tier,
+      specialty: body.brief.specialty,
+      specialtyLabel: body.brief.specialtyLabel,
+      questions: body.brief.questions.map((q) => maskText(q, 200)),
+      source: 'guest_symptom_check',
+    };
+    const appointment = await prisma.appointment.create({
+      data: {
+        appointmentId: generateCode('APT'),
+        patientId: req.patient!.id,
+        doctorId: doctor.id,
+        type: 'CONSULTATION',
+        status: 'REQUESTED',
+        scheduledAt: body.slotTime,
+        symptoms: brief.described.slice(0, 1000),
+        requestedByPatient: true,
+        triageBrief: brief,
+        triageUrgencyTier: brief.tier,
+        triageConsentAt: new Date(),
+      },
+    });
+    await audit(req, 'PATIENT_CONSENT_TRIAGE_HANDOFF', 'Appointment', appointment.id, { tier: brief.tier, specialty: brief.specialty }, 'CLINICAL_CONSENT');
+    if (body.anonId) recordServerEvent(TRIAGE_CTA_EXPERIMENT, `anon_${body.anonId}`, 'triage_booking_confirmed');
+    req.app.get('io')?.to('role:DOCTOR').emit('appointment:requested', { id: appointment.id });
+    res.status(201).json({ success: true, message: 'Booking requested. The clinic will confirm your appointment.', data: { appointment } });
+  } catch (error) {
+    if (error instanceof z.ZodError) return validationError(res, error);
+    res.status(500).json({ success: false, message: 'Failed to create the booking' });
   }
 });
 

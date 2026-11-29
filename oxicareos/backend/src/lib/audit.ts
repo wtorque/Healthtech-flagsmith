@@ -12,12 +12,14 @@ export async function audit(
   entity: string,
   entityId?: string,
   newValues?: Record<string, string | number | boolean | null>,
+  category: 'CLINICAL' | 'CLINICAL_CONSENT' | 'AUTH' = 'CLINICAL',
 ): Promise<void> {
   if (!req.user) return;
   try {
     await prisma.auditLog.create({
       data: {
         userId: req.user.id,
+        category,
         action,
         entity,
         entityId,

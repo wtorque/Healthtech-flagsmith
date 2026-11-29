@@ -9,6 +9,12 @@ import { pathForKey, safeFileName } from '../lib/uploads';
 import { generateCode } from '../lib/ids';
 import { audit } from '../lib/audit';
 import { createNotification } from '../lib/notify';
+import { flagsForUser } from '../lib/flagsmith/evaluate';
+import { getFlagProvider } from '../lib/flagsmith/client';
+import { redactIdentifiers } from '../lib/ai/redact';
+import { generateDoctorSummary, type SummaryContext } from '../lib/ai/doctor-summary';
+import { AssistantError } from '../lib/ai/types';
+import { ollamaEnabled } from '../lib/ai/ollama-transport';
 
 /**
  * Doctor workspace. Mounted at /api/v1/clinical. DOCTOR role only.
@@ -123,6 +129,75 @@ async function guardRecordAccess(req: DoctorRequest, res: Response, patientId: s
   }
   return true;
 }
+
+// POST /api/v1/clinical/appointments/:id/ai-summary — local-model pre-consultation brief
+// Gated by Flagsmith `doctor_ai_summary` (segment pilot_hospitals via the doctor's hospital_id trait).
+const summaryInFlight = new Set<string>();
+router.post('/appointments/:id/ai-summary', async (req: DoctorRequest, res: Response) => {
+  const { flags } = await flagsForUser({ id: req.user!.id, role: 'DOCTOR' });
+  if (!flags.doctor_ai_summary.enabled) {
+    res.status(404).json({ success: false, code: 'FEATURE_DISABLED', message: 'AI summary is not enabled for your hospital.' });
+    return;
+  }
+  if ((await getFlagProvider().getEnvironmentFlags()).ops_ai_paused.enabled) {
+    res.status(503).json({ success: false, code: 'AI_PAUSED', message: 'AI features are paused by the operations team.' });
+    return;
+  }
+  if (!ollamaEnabled()) {
+    res.status(503).json({ success: false, code: 'AI_NOT_CONFIGURED', message: 'The local AI model is not configured.' });
+    return;
+  }
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: String(req.params.id), doctorId: req.doctor!.id },
+    include: { patient: true },
+  });
+  if (!appointment) {
+    res.status(404).json({ success: false, message: 'Appointment not found' });
+    return;
+  }
+  if (summaryInFlight.has(req.doctor!.id)) {
+    res.status(429).json({ success: false, code: 'AI_BUSY', message: 'A summary is already being prepared.' });
+    return;
+  }
+  summaryInFlight.add(req.doctor!.id);
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
+  try {
+    const p = appointment.patient;
+    const known = { names: [p.firstName, p.lastName], values: [p.phone, p.email, p.patientId, p.emergencyContact] };
+    const clean = (t: string | null | undefined) => (t ? redactIdentifiers(String(t), known).slice(0, 400) : null);
+    const recordsShared = await doctorCanAccessPatient(req.doctor!.id, p.id);
+    const brief = (appointment.triageBrief ?? null) as SummaryContext['triage'] | null;
+    const ctx: SummaryContext = {
+      triage: brief
+        ? { described: clean(brief.described) ?? undefined, urgency: brief.urgency, specialty: brief.specialty, questions: (brief.questions ?? []).map((q) => clean(q) ?? '').filter(Boolean) }
+        : appointment.symptoms ? { described: clean(appointment.symptoms) ?? undefined } : null,
+      allergies: [],
+      chronicConditions: [],
+      recentDiagnoses: [],
+      labs: [],
+      recordsShared,
+    };
+    if (recordsShared) {
+      ctx.allergies = (JSON.parse(p.allergies || '[]') as string[]).map((a) => clean(a) ?? '');
+      ctx.chronicConditions = (JSON.parse(p.chronicConditions || '[]') as string[]).map((c) => clean(c) ?? '');
+      const past = await prisma.appointment.findMany({ where: { patientId: p.id, diagnosis: { not: null } }, orderBy: { scheduledAt: 'desc' }, take: 3, select: { diagnosis: true } });
+      ctx.recentDiagnoses = past.map((a) => clean(a.diagnosis) ?? '').filter(Boolean);
+      const labs = await prisma.labTest.findMany({ where: { patientId: p.id, status: 'COMPLETED' }, orderBy: { completedAt: 'desc' }, take: 8 });
+      ctx.labs = labs.map((l) => ({ test: l.testName, result: clean(l.results), range: l.normalRange, unit: l.unit, date: (l.completedAt ?? l.createdAt).toISOString().slice(0, 10) }));
+    }
+    const bullets = await generateDoctorSummary(ctx, controller.signal);
+    await audit(req, 'AI_DOCTOR_SUMMARY', 'Appointment', appointment.id, { recordsShared });
+    res.json({ success: true, data: { bullets, recordsShared, model: 'local', flag: 'doctor_ai_summary', generatedAt: new Date().toISOString() } });
+  } catch (error) {
+    const code = error instanceof AssistantError ? error.code : 'UPSTREAM_ERROR';
+    res.status(code === 'TIMEOUT' ? 504 : 502).json({ success: false, code: `AI_${code}`, message: 'The AI summary could not be prepared. You can retry.' });
+  } finally {
+    summaryInFlight.delete(req.doctor!.id);
+  }
+});
 
 // GET /api/v1/clinical/patients/:patientId/record — consented patient record
 router.get('/patients/:patientId/record', async (req: DoctorRequest, res: Response) => {

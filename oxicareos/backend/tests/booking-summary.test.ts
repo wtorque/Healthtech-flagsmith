@@ -71,6 +71,7 @@ describe('consented triage booking', () => {
     const anonId = randomUUID();
     await request(app).get(`/api/v1/public/experiments/triage-cta/assignment?anonId=${anonId}`);
     await request(app).post('/api/v1/public/experiments/triage-cta/events').send({ anonId, eventName: 'exposure', clientEventId: randomUUID() });
+    await request(app).post('/api/v1/public/experiments/triage-cta/events').send({ anonId, eventName: 'triage_cta_clicked', clientEventId: randomUUID() });
     const res = await request(app).post('/api/v1/me/triage-bookings').set('Authorization', patientAuth).send(booking({ anonId }));
     expect(res.status).toBe(201);
     const a = await prisma.appointment.findUniqueOrThrow({ where: { id: res.body.data.appointment.id } });
@@ -80,8 +81,29 @@ describe('consented triage booking', () => {
     expect(JSON.stringify(a.triageBrief)).not.toContain('9876543210');
     const log = await prisma.auditLog.findFirst({ where: { action: 'PATIENT_CONSENT_TRIAGE_HANDOFF', entityId: a.id } });
     expect(log?.category).toBe('CLINICAL_CONSENT');
-    await new Promise((r) => setTimeout(r, 50)); // conversion is recorded fire-and-forget
     expect(await prisma.experimentEvent.count({ where: { experimentKey: 'triage_handoff_cta_experiment', eventName: 'triage_booking_confirmed' } })).toBe(1);
+  });
+
+  it('derives tier on the server: emergency wording forces tier 3, tier follows urgency', async () => {
+    const lie = await request(app).post('/api/v1/me/triage-bookings').set('Authorization', patientAuth)
+      .send(booking({ brief: { described: 'severe chest pain spreading to my left arm', urgency: 'home_watch', tier: 1, specialty: 'general', questions: [] } }));
+    expect(lie.status).toBe(201);
+    expect(lie.body.data.appointment.triageUrgencyTier).toBe(3);
+    const mismatch = await request(app).post('/api/v1/me/triage-bookings').set('Authorization', patientAuth)
+      .send(booking({ brief: { described: 'mild cough for a week', urgency: 'doctor_soon', tier: 3, specialty: 'general', questions: ['x'.repeat(260)] } }));
+    expect(mismatch.status).toBe(201); // long question truncated, not rejected
+    expect(mismatch.body.data.appointment.triageUrgencyTier).toBe(2);
+  });
+
+  it('does not count conversions without a CTA click, or twice for one patient', async () => {
+    const before = await prisma.experimentEvent.count({ where: { experimentKey: 'triage_handoff_cta_experiment', eventName: 'triage_booking_confirmed' } });
+    const anonId = randomUUID();
+    await request(app).get(`/api/v1/public/experiments/triage-cta/assignment?anonId=${anonId}`);
+    await request(app).post('/api/v1/public/experiments/triage-cta/events').send({ anonId, eventName: 'exposure', clientEventId: randomUUID() });
+    await request(app).post('/api/v1/me/triage-bookings').set('Authorization', patientAuth).send(booking({ anonId })); // no click
+    await request(app).post('/api/v1/public/experiments/triage-cta/events').send({ anonId, eventName: 'triage_cta_clicked', clientEventId: randomUUID() });
+    await request(app).post('/api/v1/me/triage-bookings').set('Authorization', patientAuth).send(booking({ anonId })); // not first booking
+    expect(await prisma.experimentEvent.count({ where: { experimentKey: 'triage_handoff_cta_experiment', eventName: 'triage_booking_confirmed' } })).toBe(before);
   });
 
   it('only patients can book', async () => {

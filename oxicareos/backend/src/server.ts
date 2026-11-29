@@ -84,15 +84,24 @@ const limiter = rateLimit({
 app.use('/api/', limiter);
 
 // Stricter rate limit for auth routes
+// Behind one reverse proxy set TRUST_PROXY=1 so limits key on the real client IP.
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  // Only failed attempts count, so sign-up + sign-in on one network is not locked out.
+  skipSuccessfulRequests: true,
   message: { success: false, message: 'Too many auth attempts, please try again later.' },
 });
 
 // Body parsing. Webhooks need the RAW body for HMAC verification, so they are parsed first.
 app.use('/api/v1/webhooks', express.raw({ type: '*/*', limit: '64kb' })); // keep in sync with API_PREFIX
-app.use('/api/v1/public', express.json({ limit: '10kb' })); // public front door: small bodies only
+app.use('/api/v1/public', express.json({ limit: '10kb' }), express.urlencoded({ extended: false, limit: '10kb' })); // public front door: small bodies only
+// Authenticated JSON routes do not need megabytes (limits zod work on oversized arrays).
+app.use(['/api/v1/me', '/api/v1/clinical'], (req, res, next) =>
+  req.is('multipart/form-data') ? next() : express.json({ limit: '256kb' })(req, res, next),
+);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());

@@ -107,7 +107,11 @@ class FlagsmithProvider implements FlagProvider {
           source: flag.isDefault ? 'FALLBACK' : 'FLAGSMITH',
         };
       }
-      this.cache.set(subjectId, { at: Date.now(), flags: out });
+      // Local Evaluation needs no cache; otherwise keep it bounded (guest ids are unbounded).
+      if (this.ttlMs > 0) {
+        if (this.cache.size >= 5000) this.cache.delete(this.cache.keys().next().value as string);
+        this.cache.set(subjectId, { at: Date.now(), flags: out });
+      }
       return out;
     } catch (error) {
       console.error('[Flagsmith] evaluation failed, using fallbacks:', (error as Error).message);

@@ -69,6 +69,16 @@ describe('Flagsmith governance webhook', () => {
     expect(row.metadata).toMatchObject({ after: { enabled: true, value: 'B' }, before: { enabled: false, value: 'A' } });
   });
 
+  it('stores a replayed delivery once and masks emails in audit-log text', async () => {
+    const payload = JSON.stringify({ event_type: 'AUDIT_LOG_CREATED', data: { log: 'User invited: someone@example.com', created_date: '2026-11-29T11:00:00Z' } });
+    const send = () => request(app).post('/api/v1/webhooks/flagsmith-audit').set('Content-Type', 'application/json').set('X-Flagsmith-Signature', sign(payload)).send(payload);
+    expect((await send()).body.duplicate).toBe(false);
+    expect((await send()).body.duplicate).toBe(true);
+    const rows = await prisma.auditLog.findMany({ where: { category: 'FLAGSMITH_GOVERNANCE', action: 'AUDIT_LOG_CREATED' } });
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0].metadata)).not.toContain('someone@example.com');
+  });
+
   it('admin can read the governance feed; others cannot', async () => {
     setFlagProvider({ configured: true, mode: 'local', getIdentityFlags: async () => fallbackFlags(), getEnvironmentFlags: async () => fallbackFlags(), trackExposure() {}, trackEvent() {} });
     const mk = async (role: string) => {

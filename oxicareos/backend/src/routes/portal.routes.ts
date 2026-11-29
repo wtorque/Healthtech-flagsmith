@@ -10,6 +10,8 @@ import { requireFeature } from '../lib/flagsmith/evaluate';
 import { recordServerEvent } from '../lib/experiments/events';
 import { REPORT_ACCESS_EXPERIMENT, TRIAGE_CTA_EXPERIMENT } from '../lib/experiments/registry';
 import { protectText } from '../lib/symptom/privacy';
+import { detectRedFlag } from '../lib/symptom/safety';
+import { recordExperimentEvent } from '../lib/experiments/events';
 import { DOCTORS } from '../lib/symptom/contract';
 import { screenForEmergency, EMERGENCY_GUIDANCE } from '../lib/ai/red-flags';
 import { AssistantError, getAssistantClient } from '../lib/ai/assistant-client';
@@ -211,7 +213,7 @@ const triageBookingSchema = z.object({
     tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     specialty: z.enum(DOCTORS),
     specialtyLabel: z.string().max(60).optional(),
-    questions: z.array(z.string().trim().max(200)).max(3).default([]),
+    questions: z.array(z.string().trim().transform((q) => q.slice(0, 200))).max(3).default([]),
   }),
 });
 
@@ -229,16 +231,22 @@ router.post('/triage-bookings', async (req: PatientRequest, res: Response) => {
       res.status(404).json({ success: false, message: 'Doctor not available' });
       return;
     }
-    // Never trust the browser's masking: mask again before anything is stored for the doctor.
+    // Never trust the browser: mask again, and derive urgency/tier on the server. Emergency wording
+    // always forces tier 3 (brain.md §1); the tier always follows the urgency, never the client.
+    const described = maskText(body.brief.described, 800);
+    const urgency = detectRedFlag(body.brief.described) ? 'emergency' : body.brief.urgency;
+    const tier = urgency === 'emergency' ? 3 : urgency === 'home_watch' ? 1 : 2;
     const brief = {
-      described: maskText(body.brief.described, 800),
-      urgency: body.brief.urgency,
-      tier: body.brief.tier,
+      described,
+      urgency,
+      tier,
       specialty: body.brief.specialty,
       specialtyLabel: body.brief.specialtyLabel,
       questions: body.brief.questions.map((q) => maskText(q, 200)),
       source: 'guest_symptom_check',
+      verifiedOnServer: { redFlagCheck: true, tierFromUrgency: true },
     };
+    const firstTriageBooking = (await prisma.appointment.count({ where: { patientId: req.patient!.id, triageConsentAt: { not: null } } })) === 0;
     const appointment = await prisma.appointment.create({
       data: {
         appointmentId: generateCode('APT'),
@@ -255,7 +263,17 @@ router.post('/triage-bookings', async (req: PatientRequest, res: Response) => {
       },
     });
     await audit(req, 'PATIENT_CONSENT_TRIAGE_HANDOFF', 'Appointment', appointment.id, { tier: brief.tier, specialty: brief.specialty }, 'CLINICAL_CONSENT');
-    if (body.anonId) recordServerEvent(TRIAGE_CTA_EXPERIMENT, `anon_${body.anonId}`, 'triage_booking_confirmed');
+    // Experiment conversion only for a real hand-off: the guest clicked the CTA, it is this patient's
+    // first triage booking, and each guest id converts at most once (deterministic dedupe key).
+    if (body.anonId && firstTriageBooking) {
+      const guest = `anon_${body.anonId}`;
+      const clicked = await prisma.experimentEvent.count({
+        where: { experimentKey: TRIAGE_CTA_EXPERIMENT.key, subjectId: subjectIdFor(guest), eventName: 'triage_cta_clicked' },
+      });
+      if (clicked > 0) {
+        await recordExperimentEvent({ exp: TRIAGE_CTA_EXPERIMENT, userId: guest, eventName: 'triage_booking_confirmed', origin: 'server', clientEventId: 'conversion' }).catch(() => undefined);
+      }
+    }
     req.app.get('io')?.to('role:DOCTOR').emit('appointment:requested', { id: appointment.id });
     res.status(201).json({ success: true, message: 'Booking requested. The clinic will confirm your appointment.', data: { appointment } });
   } catch (error) {

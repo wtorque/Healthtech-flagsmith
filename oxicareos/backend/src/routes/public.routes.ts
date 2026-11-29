@@ -22,14 +22,25 @@ import { recordExperimentEvent } from '../lib/experiments/events';
  */
 const router = Router();
 
-const limiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  max: Number(process.env.PUBLIC_RATE_LIMIT) || 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, code: 'RATE_LIMITED', message: 'Too many requests. Please wait a few minutes and try again.' },
-});
-router.use(limiter);
+const limit = (max: number) =>
+  rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, code: 'RATE_LIMITED', message: 'Too many requests. Please wait a few minutes and try again.' },
+  });
+// Generous for reads (a demo booth shares one IP); strict where the model or metrics are touched.
+router.use(limit(Number(process.env.PUBLIC_RATE_LIMIT) || 400));
+const strict = limit(Number(process.env.PUBLIC_STRICT_RATE_LIMIT) || 60);
+
+/** Express 4 does not catch async errors: never let a DB hiccup crash the process. */
+const safe =
+  (fn: (req: Request, res: Response) => Promise<void>) =>
+  (req: Request, res: Response) =>
+    fn(req, res).catch(() => {
+      if (!res.headersSent) res.status(503).json({ success: false, message: 'Temporarily unavailable. Please try again.' });
+    });
 
 const anonIdSchema = z.string().uuid();
 const guestUser = (anonId: string) => ({ id: `anon_${anonId}`, role: 'GUEST', isSynthetic: false });
@@ -43,7 +54,7 @@ export function tierOf(result: ChatResponse): 1 | 2 | 3 {
 }
 
 // GET /api/v1/public/triage/status — what the front door may show
-router.get('/triage/status', async (_req: Request, res: Response) => {
+router.get('/triage/status', safe(async (_req: Request, res: Response) => {
   const flags = await getFlagProvider().getEnvironmentFlags();
   const ai = triageAiConfig(flags.triage_ai_config).value;
   res.json({
@@ -55,10 +66,10 @@ router.get('/triage/status', async (_req: Request, res: Response) => {
       maxTurns: ai.max_guest_turns,
     },
   });
-});
+}));
 
 // POST /api/v1/public/triage/chat
-router.post('/triage/chat', async (req: Request, res: Response) => {
+router.post('/triage/chat', strict, async (req: Request, res: Response) => {
   const flags = await getFlagProvider().getEnvironmentFlags();
   if (!flags.guest_triage_entry.enabled) {
     res.status(404).json({ success: false, code: 'FEATURE_DISABLED', message: 'The symptom check is not available right now.' });
@@ -80,9 +91,9 @@ router.post('/triage/chat', async (req: Request, res: Response) => {
     res.on('close', () => {
       if (!res.writableEnded) controller.abort(); // visitor left: stop the model call
     });
-    const sessionId = typeof req.body.sessionId === 'string' && anonIdSchema.safeParse(req.body.sessionId).success ? req.body.sessionId : '';
+    // One model call in flight per IP (a client-chosen session id must not multiply slots).
     const result = await symptomChat(body, undefined, {
-      key: `${req.ip}|${sessionId}`,
+      key: req.ip ?? 'unknown',
       signal: controller.signal,
       rulesOnly: aiPaused || ai.provider === 'rules_only' || userTurns > ai.max_guest_turns,
       temperature: ai.temperature,
@@ -148,7 +159,7 @@ async function candidates() {
 }
 
 // GET /api/v1/public/hospitals/match?specialty=ent&lat=17.385&lng=78.486  (or &city=hyderabad)
-router.get('/hospitals/match', async (req: Request, res: Response) => {
+router.get('/hospitals/match', safe(async (req: Request, res: Response) => {
   const specialty = z.enum(DOCTORS).safeParse(req.query.specialty);
   const origin = originSchema.safeParse(req.query);
   if (!specialty.success || !origin.success) {
@@ -159,10 +170,10 @@ router.get('/hospitals/match', async (req: Request, res: Response) => {
   const weights = rankingWeights(flags.hospital_ranking_weights);
   const ranked = rankDoctors(await candidates(), origin.data, specialty.data, weights.value);
   res.json({ success: true, data: { origin: origin.data, specialty: specialty.data, specialtyLabel: SPECIALTY_LABEL[specialty.data], weights: weights.value, weightsSource: weights.source, results: ranked } });
-});
+}));
 
 // GET /api/v1/public/hospitals/nearest?lat=..&lng=..  — nearest emergency department (Tier 3)
-router.get('/hospitals/nearest', async (req: Request, res: Response) => {
+router.get('/hospitals/nearest', safe(async (req: Request, res: Response) => {
   const origin = originSchema.safeParse(req.query);
   if (!origin.success) {
     res.status(400).json({ success: false, code: 'VALIDATION', message: 'lat/lng or city required' });
@@ -173,10 +184,10 @@ router.get('/hospitals/nearest', async (req: Request, res: Response) => {
     .map((h) => ({ code: h.code, name: h.name, address: h.address, latitude: h.latitude, longitude: h.longitude, emergencyPhone: h.emergencyPhone, distanceKm: Math.round(haversineKm(origin.data, { lat: h.latitude, lng: h.longitude }) * 10) / 10 }))
     .sort((a, b) => a.distanceKm - b.distanceKm)[0] ?? null;
   res.json({ success: true, data: { origin: origin.data, hospital: nearest } });
-});
+}));
 
 // GET /api/v1/public/experiments/triage-cta/assignment?anonId=<uuid>
-router.get('/experiments/triage-cta/assignment', async (req: Request, res: Response) => {
+router.get('/experiments/triage-cta/assignment', strict, async (req: Request, res: Response) => {
   const anonId = anonIdSchema.safeParse(req.query.anonId);
   if (!anonId.success) {
     res.status(400).json({ success: false, message: 'anonId must be a UUID' });
@@ -197,7 +208,7 @@ const guestEventSchema = z.object({
 });
 
 // POST /api/v1/public/experiments/triage-cta/events — browser-observed guest events
-router.post('/experiments/triage-cta/events', async (req: Request, res: Response) => {
+router.post('/experiments/triage-cta/events', strict, async (req: Request, res: Response) => {
   const body = guestEventSchema.safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ success: false, message: 'Invalid event' });

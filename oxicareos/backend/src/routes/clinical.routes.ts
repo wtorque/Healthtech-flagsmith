@@ -139,7 +139,12 @@ const URGENCY_WORDS: Record<string, string> = {
   doctor_soon: 'see a doctor in the next few days',
   home_watch: 'can watch at home for 2 to 3 days',
 };
-router.post('/appointments/:id/ai-summary', async (req: DoctorRequest, res: Response) => {
+router.post('/appointments/:id/ai-summary', (req: DoctorRequest, res: Response) => {
+  aiSummaryHandler(req, res).catch(() => {
+    if (!res.headersSent) res.status(503).json({ success: false, message: 'AI summary is temporarily unavailable.' });
+  });
+});
+async function aiSummaryHandler(req: DoctorRequest, res: Response): Promise<void> {
   const { flags } = await flagsForUser({ id: req.user!.id, role: 'DOCTOR' });
   if (!flags.doctor_ai_summary.enabled) {
     res.status(404).json({ success: false, code: 'FEATURE_DISABLED', message: 'AI summary is not enabled for your hospital.' });
@@ -203,7 +208,7 @@ router.post('/appointments/:id/ai-summary', async (req: DoctorRequest, res: Resp
   } finally {
     summaryInFlight.delete(req.doctor!.id);
   }
-});
+}
 
 // GET /api/v1/clinical/patients/:patientId/record — consented patient record
 router.get('/patients/:patientId/record', async (req: DoctorRequest, res: Response) => {

@@ -242,7 +242,7 @@ router.post('/signup', async (req: Request, res: Response) => {
     const { accessToken, refreshToken } = generateTokens(user.id, user.email, user.role);
     await prisma.user.update({ where: { id: user.id }, data: { refreshToken, lastLoginAt: new Date() } });
     (req as AuthRequest).user = { id: user.id, email: user.email, role: 'PATIENT' } as AuthRequest['user'];
-    await audit(req as AuthRequest, 'PATIENT_SELF_SIGNUP', 'User', user.id);
+    await audit(req as AuthRequest, 'PATIENT_SELF_SIGNUP', 'User', user.id, undefined, 'AUTH');
 
     res.cookie('accessToken', accessToken, {
       httpOnly: true,

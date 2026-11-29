@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
+import { protectText } from '../lib/symptom/privacy';
 import { prisma } from '../lib/prisma';
 
 /**
@@ -50,7 +51,8 @@ export function summarizeFlagsmithEvent(payload: unknown) {
     return {
       eventType,
       feature: undefined as string | undefined,
-      summary: str(data.log),
+      // Free text can mention people (invites, identities): mask emails/phones before storing.
+      summary: data.log === undefined ? undefined : protectText(String(str(data.log))).maskedText,
       environment: str(obj(data.environment).name),
       objectType: str(data.related_object_type),
       at: str(data.created_date),
@@ -88,17 +90,19 @@ router.post('/flagsmith-audit', async (req: Request, res: Response) => {
     return;
   }
   const summary = summarizeFlagsmithEvent(payload);
-  await prisma.auditLog.create({
-    data: {
-      category: 'FLAGSMITH_GOVERNANCE',
-      action: summary.eventType,
-      entity: 'Flag',
-      entityId: summary.feature ?? null,
-      metadata: summary,
-      ipAddress: req.ip,
-    },
-  });
-  res.json({ success: true });
+  // A replayed delivery (same signed bytes) is stored once.
+  const bodyHash = createHash('sha256').update(raw).digest('hex');
+  try {
+    const seen = await prisma.auditLog.findFirst({ where: { category: 'FLAGSMITH_GOVERNANCE', metadata: { path: ['bodyHash'], equals: bodyHash } }, select: { id: true } });
+    if (!seen) {
+      await prisma.auditLog.create({
+        data: { category: 'FLAGSMITH_GOVERNANCE', action: summary.eventType, entity: 'Flag', entityId: summary.feature ?? null, metadata: { ...summary, bodyHash }, ipAddress: req.ip },
+      });
+    }
+    res.json({ success: true, duplicate: Boolean(seen) });
+  } catch {
+    res.status(503).json({ success: false, message: 'Could not record the event' });
+  }
 });
 
 export default router;

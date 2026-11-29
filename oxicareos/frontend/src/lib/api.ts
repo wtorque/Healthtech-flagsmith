@@ -79,6 +79,8 @@ export const dashboardApi = {
 export const authApi = {
   login: (email: string, password: string) =>
     apiFetch("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  signup: (data: { firstName: string; lastName: string; email: string; password: string; phone: string; dateOfBirth: string; gender: string; acceptTerms: boolean }) =>
+    apiFetch("/auth/signup", { method: "POST", body: JSON.stringify(data) }),
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
   me: () => apiFetch("/auth/me"),
 };
@@ -256,6 +258,7 @@ export const portalApi = {
 // ── Doctor workspace (/clinical) ─────────────────
 export const clinicalApi = {
   queue: () => apiFetch("/clinical/queue"),
+  aiSummary: (appointmentId: string) => apiFetch(`/clinical/appointments/${appointmentId}/ai-summary`, { method: "POST" }),
   decide: (id: string, decision: "ACCEPT" | "DECLINE", extra?: { scheduledAt?: string; reason?: string }) =>
     apiFetch(`/clinical/appointments/${id}/decision`, { method: "PATCH", body: JSON.stringify({ decision, ...extra }) }),
   record: (patientId: string) => apiFetch(`/clinical/patients/${patientId}/record`),
@@ -274,6 +277,7 @@ export const featureApi = {
 };
 
 export const experimentApi = {
+  governance: () => apiFetch("/experiments/governance"),
   assignment: (key: string) => apiFetch(`/experiments/${key}/assignment`),
   track: (key: string, body: Record<string, unknown>) =>
     apiFetch(`/experiments/${key}/events`, { method: "POST", body: JSON.stringify(body), keepalive: true }),
@@ -283,3 +287,26 @@ export const experimentApi = {
 };
 
 export default apiFetch;
+
+// ── Public front door (no account) ──
+export const publicApi = {
+  triageStatus: () => apiFetch<{ enabled: boolean; aiPaused: boolean; aiAvailable: boolean; maxTurns: number }>("/public/triage/status"),
+  triageChat: (body: unknown) => apiFetch("/public/triage/chat", { method: "POST", body: JSON.stringify(body) }),
+  matchDoctors: (q: { specialty: string; lat?: number; lng?: number; city?: string }) => {
+    const p = new URLSearchParams({ specialty: q.specialty });
+    if (q.lat !== undefined && q.lng !== undefined) { p.set("lat", String(q.lat)); p.set("lng", String(q.lng)); } else p.set("city", q.city ?? "hyderabad");
+    return apiFetch(`/public/hospitals/match?${p.toString()}`);
+  },
+  nearestHospital: (q: { lat?: number; lng?: number; city?: string }) => {
+    const p = new URLSearchParams();
+    if (q.lat !== undefined && q.lng !== undefined) { p.set("lat", String(q.lat)); p.set("lng", String(q.lng)); } else p.set("city", q.city ?? "hyderabad");
+    return apiFetch(`/public/hospitals/nearest?${p.toString()}`);
+  },
+  ctaAssignment: (anonId: string) => apiFetch(`/public/experiments/triage-cta/assignment?anonId=${encodeURIComponent(anonId)}`),
+  ctaEvent: (body: { anonId: string; eventName: "exposure" | "triage_cta_clicked"; clientEventId: string; renderedVariant?: "A" | "B" }) =>
+    apiFetch("/public/experiments/triage-cta/events", { method: "POST", body: JSON.stringify(body) }),
+};
+
+export const triageBookingApi = {
+  confirm: (body: unknown) => apiFetch("/me/triage-bookings", { method: "POST", body: JSON.stringify(body) }),
+};

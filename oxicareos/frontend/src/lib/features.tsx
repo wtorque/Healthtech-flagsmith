@@ -13,7 +13,10 @@ export type FeatureName =
   | "patient_report_access_experiment"
   | "doctor_ai_summary"
   | "diagnostic_booking"
-  | "pharmacy_ordering";
+  | "pharmacy_ordering"
+  | "guest_triage_entry"
+  | "ops_ai_paused"
+  | "legacy_static_modules";
 
 interface FlagState {
   flags: Partial<Record<FeatureName, { enabled: boolean; source: string }>>;

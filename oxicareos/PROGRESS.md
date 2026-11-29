@@ -32,6 +32,28 @@ after every major update or task. Newest entry first.
 
 ---
 
+## 2026-11-29 — Hospital operations made real
+
+**Fixed / added** (verified in a headless-Chrome run as admin: 0 console errors, 0 failed requests; backend 216/216)
+- ✅ **Follow-ups.** A follow-up date in the doctor's consultation now books a real `FOLLOW_UP` appointment. Changing the date moves it (no duplicates). It shows in the doctor's queue, the patient portal and the patient record, and the patient is notified.
+- ✅ **Add patient.** Emergency contact and insurance from the form are now saved. Patient ids can no longer collide.
+- ✅ **Patients list** is live (the mock fallback is removed):
+  - real status (Admitted · room, or Outpatient) and the last doctor seen
+  - search, pagination, CSV export
+- ✅ **New patient record page** `/patients/[id]`:
+  - profile, allergies and conditions
+  - **admit & allot bed** / **discharge & free bed**
+  - upcoming follow-ups, visits, lab tests, prescriptions
+- ✅ **Rooms & beds.** Add Room works (duplicate number → 409). Assign refuses an occupied room or an already admitted patient. Admission ids can no longer collide.
+- ✅ **Pharmacy** is live (was static):
+  - inventory with search and filters; **Add medicine**; **Update stock** (receive / remove)
+  - **Reorder**, per item or all low stock; low = at or below each medicine's own reorder level
+  - 6 more medicines seeded, with expiry dates and batch numbers
+- ✅ **Demo prescription orders:** 5 orders across Requested / Verified / Ready / Dispensed. Priya's Atorvastatin prescription is left for the patient-side demo.
+- ✅ **Lab:** a **New test order** dialog for walk-ins (lab desk / admin), next to the existing collect → results → release flow.
+
+---
+
 ## 2026-11-29 — Unified OxiCareOS × MediSamajh (branch `feat/unified-oxicare-medisamajh`)
 
 Blueprint and decisions: `docs/blueprint/` (PRD, brain, project, design, tasks). The agreed scope

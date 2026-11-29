@@ -44,7 +44,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
           patient: { select: { id: true, firstName: true, lastName: true, patientId: true, phone: true } },
           doctor: {
             include: {
-              user: { include: { profile: { select: { firstName: true, lastName: true, avatar: true } } } },
+              user: { select: { profile: { select: { firstName: true, lastName: true, avatar: true } } } },
               department: { select: { name: true } },
             },
           },
@@ -88,7 +88,7 @@ router.post('/', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), async (req: AuthR
       data: { ...body, appointmentId },
       include: {
         patient: { select: { firstName: true, lastName: true } },
-        doctor: { include: { user: { include: { profile: true } } } },
+        doctor: { include: { user: { select: { id: true, email: true, role: true, profile: true } } } }, // never password hashes or tokens
       },
     });
 

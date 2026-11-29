@@ -79,7 +79,7 @@ router.get('/recent-appointments', authenticate, async (_req: AuthRequest, res: 
         patient: { select: { firstName: true, lastName: true, patientId: true } },
         doctor: {
           include: {
-            user: { include: { profile: { select: { firstName: true, lastName: true } } } },
+            user: { select: { profile: { select: { firstName: true, lastName: true } } } },
             department: { select: { name: true } },
           },
         },

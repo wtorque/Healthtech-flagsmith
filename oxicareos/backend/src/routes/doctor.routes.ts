@@ -41,7 +41,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     const doctors = await prisma.doctor.findMany({
       where,
       include: {
-        user: { include: { profile: true } },
+        user: { select: { id: true, email: true, role: true, isActive: true, profile: true } }, // never password hashes or tokens
         department: true,
         schedules: { where: { isActive: true } },
         _count: { select: { appointments: true } },
@@ -75,7 +75,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
     const doctor = await prisma.doctor.findUnique({
       where: { id: req.params.id as string },
       include: {
-        user: { include: { profile: true } },
+        user: { select: { id: true, email: true, role: true, isActive: true, profile: true } }, // never password hashes or tokens
         department: true,
         schedules: true,
         appointments: {
@@ -148,7 +148,7 @@ router.post('/', authorize('ADMIN'), async (req: AuthRequest, res: Response) => 
           bio: body.bio,
         },
         include: {
-          user: { include: { profile: true } },
+          user: { select: { id: true, email: true, role: true, isActive: true, profile: true } }, // never password hashes or tokens
           department: true,
         },
       });

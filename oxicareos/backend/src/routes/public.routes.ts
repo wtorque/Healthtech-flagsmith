@@ -138,7 +138,7 @@ const originSchema = z
 async function candidates() {
   const doctors = await prisma.doctor.findMany({
     where: { isAvailable: true, hospital: { isActive: true } },
-    include: { hospital: true, user: { include: { profile: true } } },
+    include: { hospital: true, user: { select: { profile: true } } },
   });
   return doctors.map((d) => ({
     id: d.id,

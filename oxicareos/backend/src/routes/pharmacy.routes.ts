@@ -148,7 +148,7 @@ const orderInclude = {
   prescription: {
     include: {
       items: { include: { medicine: { select: { name: true, unit: true, stockQuantity: true, requiresPrescription: true } } } },
-      doctor: { include: { user: { include: { profile: { select: { firstName: true, lastName: true } } } } } },
+      doctor: { include: { user: { select: { profile: { select: { firstName: true, lastName: true } } } } } },
     },
   },
 } as const;

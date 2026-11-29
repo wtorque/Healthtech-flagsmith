@@ -127,6 +127,7 @@ async function main(): Promise<void> {
   const existing = await list(`/projects/${project.id}/features/?page_size=100`);
   for (const f of FEATURES) {
     let feature = existing.find((x) => x.name === f.name);
+    const created = !feature;
     if (!feature) {
       const body: Json = { name: f.name, description: f.description, type: f.type, default_enabled: f.enabled };
       if (f.type === 'MULTIVARIATE') {
@@ -139,11 +140,16 @@ async function main(): Promise<void> {
       console.log(`  = exists  ${f.name}`); // toolkit:allow
     }
 
-    // Default state in Development (environment-level feature state, no identity/segment).
+    // Existing features: never overwrite what someone set in the dashboard.
+    if (!created) continue;
+    // New features: default_enabled sets the initial state. Only fix it up if it did not apply
+    // (v1 versioning); v2-versioned environments reject direct PATCHes, so that is best effort.
     const states = await list(`/environments/${dev.api_key}/featurestates/?feature=${feature.id}`);
     const envState = states.find((s) => !s.identity && !s.feature_segment);
     if (envState && envState.enabled !== f.enabled) {
-      await call('PATCH', `/environments/${dev.api_key}/featurestates/${envState.id}/`, { enabled: f.enabled });
+      await call('PATCH', `/environments/${dev.api_key}/featurestates/${envState.id}/`, { enabled: f.enabled }).catch((e: Error) =>
+        console.log(`    could not set state automatically (${e.message.slice(0, 80)}); set it in the dashboard`), // toolkit:allow
+      );
     }
     if (f.type === 'MULTIVARIATE' && envState) {
       const opts = await list(`/projects/${project.id}/features/${feature.id}/mv-options/`);
@@ -154,7 +160,7 @@ async function main(): Promise<void> {
         await call('PATCH', `/environments/${dev.api_key}/featurestates/${envState.id}/`, {
           enabled: f.enabled,
           multivariate_feature_state_values: [{ multivariate_feature_option: b.id, percentage_allocation: 50 }],
-        });
+        }).catch((e: Error) => console.log(`    could not set the split automatically (${e.message.slice(0, 80)})`)); // toolkit:allow
       }
     }
     console.log(`    Development: ${f.enabled ? 'ON' : 'OFF'}${f.type === 'MULTIVARIATE' ? ', A 50% / B 50%' : ''}`); // toolkit:allow

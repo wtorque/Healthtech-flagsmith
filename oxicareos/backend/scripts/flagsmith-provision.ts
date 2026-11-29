@@ -30,6 +30,12 @@ const FEATURES = [
   { name: 'doctor_ai_summary', type: 'STANDARD', enabled: false, description: 'AI-generated patient summary for doctors (not built)' },
   { name: 'diagnostic_booking', type: 'STANDARD', enabled: true, description: 'Patients schedule sample collection for ordered tests' },
   { name: 'pharmacy_ordering', type: 'STANDARD', enabled: true, description: 'Patients request prescribed medicines' },
+  { name: 'guest_triage_entry', type: 'STANDARD', enabled: true, description: 'Public symptom check front door' },
+  { name: 'triage_ai_config', type: 'STANDARD', enabled: true, value: '{"provider":"ollama","max_guest_turns":8,"temperature":0.2}', description: 'Remote config (JSON): triage AI provider (ollama | rules_only), max guest turns, temperature' },
+  { name: 'hospital_ranking_weights', type: 'STANDARD', enabled: true, value: '{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}', description: 'Remote config (JSON): nearest-doctor ranking weights and search radius' },
+  { name: 'triage_handoff_cta_experiment', type: 'MULTIVARIATE', control: 'book_nearest', variant: 'share_and_book', enabled: true, description: 'A/B: booking call-to-action after triage (book_nearest vs share_and_book)' },
+  { name: 'ops_ai_paused', type: 'STANDARD', enabled: false, description: 'Kill switch: pause all AI. Red flags, masking and medicine rules keep working.' },
+  { name: 'legacy_static_modules', type: 'STANDARD', enabled: false, description: 'Old staff pages that still show sample data (off for the demo)' },
 ] as const;
 
 const DEMO_OVERRIDES: Record<string, 'A' | 'B'> = {
@@ -130,6 +136,7 @@ async function main(): Promise<void> {
     const created = !feature;
     if (!feature) {
       const body: Json = { name: f.name, description: f.description, type: f.type, default_enabled: f.enabled };
+      if ('value' in f && f.value) body.initial_value = f.value;
       if (f.type === 'MULTIVARIATE') {
         body.initial_value = f.control;
         body.multivariate_options = [{ type: 'unicode', string_value: f.variant, default_percentage_allocation: 50 }];

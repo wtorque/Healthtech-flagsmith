@@ -117,6 +117,32 @@ router.get('/', authorize('ADMIN'), async (req: AuthRequest, res: Response) => {
   }
 });
 
+// GET /api/v1/experiments/governance — control-plane status + Flagsmith change log (admin)
+router.get('/governance', authorize('ADMIN'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const provider = getFlagProvider();
+    const flags = await provider.getEnvironmentFlags();
+    const logs = await prisma.auditLog.findMany({
+      where: { category: 'FLAGSMITH_GOVERNANCE' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, action: true, entityId: true, metadata: true, createdAt: true },
+    });
+    res.json({
+      success: true,
+      data: {
+        flagsmith: { configured: provider.configured, mode: provider.mode ?? 'remote' },
+        killSwitches: { ops_ai_paused: flags.ops_ai_paused.enabled },
+        flags: FEATURE_NAMES.map((name) => ({ name, enabled: flags[name].enabled, source: flags[name].source })),
+        webhookConfigured: Boolean(process.env.FLAGSMITH_WEBHOOK_SECRET),
+        events: logs,
+      },
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load governance data' });
+  }
+});
+
 // GET /api/v1/experiments/:key/results?population=real|synthetic
 router.get('/:key/results', authorize('ADMIN'), async (req: AuthRequest, res: Response) => {
   const exp = getExperiment(String(req.params.key));

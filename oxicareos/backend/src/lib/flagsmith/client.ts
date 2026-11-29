@@ -25,6 +25,8 @@ export type EvaluatedFlags = Record<FeatureName, EvaluatedFlag>;
 
 export interface FlagProvider {
   readonly configured: boolean;
+  /** 'local' = Local Evaluation (environment document polled; no network per request). */
+  readonly mode?: 'local' | 'remote' | 'off';
   getIdentityFlags(subjectId: string, traits: Traits): Promise<EvaluatedFlags>;
   /** Environment defaults, without any identity or segment overrides. */
   getEnvironmentFlags(): Promise<EvaluatedFlags>;
@@ -42,6 +44,7 @@ export function fallbackFlags(): EvaluatedFlags {
 
 class FlagsmithProvider implements FlagProvider {
   readonly configured: boolean;
+  readonly mode: 'local' | 'remote' | 'off';
   private client?: Flagsmith;
   private eventsEnabled: boolean;
   private cache = new Map<string, { at: number; flags: EvaluatedFlags }>();
@@ -52,6 +55,11 @@ class FlagsmithProvider implements FlagProvider {
     this.configured = Boolean(environmentKey);
     this.eventsEnabled = this.configured && process.env.FLAGSMITH_ENABLE_EVENTS !== 'false';
     this.ttlMs = Number(process.env.FLAGSMITH_CACHE_TTL_SECONDS ?? 15) * 1000;
+    // Local Evaluation needs a server-side key. It polls the environment document and evaluates
+    // every flag in-process: zero network calls per request, and identity overrides still apply.
+    const local = Boolean(environmentKey?.startsWith('ser.')) && process.env.FLAGSMITH_LOCAL_EVAL !== 'false';
+    this.mode = !environmentKey ? 'off' : local ? 'local' : 'remote';
+    if (local) this.ttlMs = 0; // evaluation is already in memory
 
     if (!environmentKey) {
       console.warn('[Flagsmith] FLAGSMITH_SERVER_KEY not set — every flag uses its fallback value.');
@@ -67,6 +75,8 @@ class FlagsmithProvider implements FlagProvider {
       requestTimeoutSeconds: Number(process.env.FLAGSMITH_TIMEOUT_SECONDS ?? 3),
       retries: 1,
       enableEvents: this.eventsEnabled,
+      enableLocalEvaluation: local,
+      environmentRefreshIntervalSeconds: Number(process.env.FLAGSMITH_REFRESH_SECONDS ?? 15),
       defaultFlagHandler: (name: string) =>
         new DefaultFlag(null, name in FEATURES ? FEATURES[name as FeatureName].fallbackEnabled : false),
     });
@@ -105,8 +115,12 @@ class FlagsmithProvider implements FlagProvider {
     }
   }
 
+  private envCache?: { at: number; flags: EvaluatedFlags };
+  private lastGoodEnv?: EvaluatedFlags;
+
   async getEnvironmentFlags(): Promise<EvaluatedFlags> {
     if (!this.client) return fallbackFlags();
+    if (this.envCache && Date.now() - this.envCache.at < Math.max(this.ttlMs, 2000)) return this.envCache.flags;
     try {
       const flags = await this.client.getEnvironmentFlags();
       const out = {} as EvaluatedFlags;
@@ -114,10 +128,15 @@ class FlagsmithProvider implements FlagProvider {
         const flag = flags.getFlag(name);
         out[name] = { enabled: flag.enabled, value: flag.value ?? null, source: flag.isDefault ? 'FALLBACK' : 'FLAGSMITH' };
       }
+      this.envCache = { at: Date.now(), flags: out };
+      this.lastGoodEnv = out;
       return out;
     } catch (error) {
       console.error('[Flagsmith] environment evaluation failed:', (error as Error).message);
-      return fallbackFlags();
+      // Outage: keep the last flags we saw (or typed fallbacks) and cache that briefly.
+      const flags = this.lastGoodEnv ?? fallbackFlags();
+      this.envCache = { at: Date.now(), flags };
+      return flags;
     }
   }
 

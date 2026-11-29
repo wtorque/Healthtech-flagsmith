@@ -13,6 +13,14 @@ export const FEATURES = {
   doctor_ai_summary: { fallbackEnabled: false, description: 'AI-generated patient summary for doctors' },
   diagnostic_booking: { fallbackEnabled: true, description: 'Patients schedule sample collection for ordered tests' },
   pharmacy_ordering: { fallbackEnabled: true, description: 'Patients request prescribed medicines' },
+  // ── Guest triage (public; evaluated from the environment or an anonymous identity) ──
+  guest_triage_entry: { fallbackEnabled: true, description: 'Public symptom check front door' },
+  triage_ai_config: { fallbackEnabled: true, description: 'Remote config (JSON): triage AI provider, turns, temperature' },
+  hospital_ranking_weights: { fallbackEnabled: true, description: 'Remote config (JSON): nearest-doctor ranking weights and radius' },
+  triage_handoff_cta_experiment: { fallbackEnabled: false, description: 'A/B experiment on the booking call-to-action after triage' },
+  // ── Operations ──
+  ops_ai_paused: { fallbackEnabled: false, description: 'Kill switch: pause all AI; deterministic rules keep working' },
+  legacy_static_modules: { fallbackEnabled: false, description: 'Old staff pages that still show sample data' },
 } as const;
 
 export type FeatureName = keyof typeof FEATURES;

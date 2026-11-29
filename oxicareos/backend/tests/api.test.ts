@@ -192,7 +192,7 @@ describe('feature flags', () => {
     const call = flagsmith.identityCalls[0];
     expect(call.subjectId).toBe(subjectIdFor(patients[0].user.id));
     expect(call.subjectId).not.toContain(patients[0].user.id);
-    expect(call.traits).toEqual({ user_type: 'patient', platform: 'web', experiment_cohort: 'real' });
+    expect(call.traits).toEqual({ role: 'patient', auth_method: 'password', experiment_cohort: 'real' });
   });
 
   it('disabled rollout hides the endpoint (404), it does not grant or deny data', async () => {

@@ -7,23 +7,33 @@ import { screenForEmergency } from '../src/lib/ai/red-flags';
 import { detectFileType, pathForKey } from '../src/lib/uploads';
 
 describe('Flagsmith traits', () => {
-  it('only allowlisted, non-sensitive traits survive', () => {
+  it('only the 5 allowlisted, non-sensitive traits survive', () => {
     const traits = sanitizeTraits({
-      user_type: 'patient',
-      platform: 'web',
+      role: 'patient',
+      hospital_id: 'hosp_hyd_01',
+      preferred_lang: 'hi',
+      auth_method: 'password',
       experiment_cohort: 'real',
       email: 'priya@example.com',
       diagnosis: 'Hypertension',
       patientId: 'HOS-2024-0001',
+      platform: 'web',
     });
-    expect(Object.keys(traits).sort()).toEqual(['experiment_cohort', 'platform', 'user_type']);
+    expect(Object.keys(traits).sort()).toEqual(['auth_method', 'experiment_cohort', 'hospital_id', 'preferred_lang', 'role']);
   });
 
-  it('normalises unknown platforms', () => {
-    expect(buildTraits({ role: 'PATIENT', platform: '<script>', isSynthetic: true })).toEqual({
-      user_type: 'patient',
-      platform: 'web',
+  it('drops unknown languages and malformed hospital codes', () => {
+    expect(buildTraits({ role: 'DOCTOR', isSynthetic: false, hospitalCode: 'Apollo<script>', preferredLang: 'fr' })).toEqual({
+      role: 'doctor',
+      auth_method: 'password',
+      experiment_cohort: 'real',
+    });
+    expect(buildTraits({ role: 'GUEST', isSynthetic: true, hospitalCode: 'hosp_hyd_02', preferredLang: 'te' })).toEqual({
+      role: 'guest',
+      auth_method: 'guest',
       experiment_cohort: 'synthetic',
+      hospital_id: 'hosp_hyd_02',
+      preferred_lang: 'te',
     });
   });
 });

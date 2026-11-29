@@ -43,15 +43,9 @@ router.get('/medicines', async (req: AuthRequest, res: Response) => {
 // GET /api/v1/pharmacy/low-stock
 router.get('/low-stock', async (_req: AuthRequest, res: Response) => {
   try {
-    const medicines = await prisma.medicine.findMany({
-      where: {
-        isActive: true,
-        stockQuantity: { lte: 50 },
-      },
-      orderBy: { stockQuantity: 'asc' },
-    });
-
-    res.json({ success: true, data: medicines });
+    // Low = at or below each medicine's own reorder level.
+    const all = await prisma.medicine.findMany({ where: { isActive: true }, orderBy: { stockQuantity: 'asc' } });
+    res.json({ success: true, data: all.filter((m) => m.stockQuantity <= m.reorderLevel) });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch low stock medicines' });
   }
@@ -83,6 +77,34 @@ router.post('/medicines', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequ
       return;
     }
     res.status(500).json({ success: false, message: 'Failed to add medicine' });
+  }
+});
+
+// POST /api/v1/pharmacy/medicines/reorder — restock low items (or the given ids) to a target level.
+// Demo procurement: records the restock immediately; a real deployment would raise a purchase order.
+router.post('/medicines/reorder', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { ids, targetMultiplier } = z
+      .object({ ids: z.array(z.string().uuid()).max(500).optional(), targetMultiplier: z.number().min(1).max(10).default(2) })
+      .parse(req.body ?? {});
+    const all = await prisma.medicine.findMany({ where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) } });
+    const due = ids ? all : all.filter((m) => m.stockQuantity <= m.reorderLevel);
+    const restocked = [];
+    for (const m of due) {
+      const target = Math.max(m.reorderLevel * targetMultiplier, m.reorderLevel + 1);
+      const add = Math.max(0, Math.ceil(target - m.stockQuantity));
+      if (!add) continue;
+      const updated = await prisma.medicine.update({ where: { id: m.id }, data: { stockQuantity: { increment: add } } });
+      restocked.push({ id: m.id, name: m.name, added: add, stockQuantity: updated.stockQuantity });
+    }
+    await audit(req, 'PHARMACY_REORDER', 'Medicine', undefined, { items: restocked.length });
+    res.json({ success: true, message: restocked.length ? `Restocked ${restocked.length} medicine(s)` : 'Nothing needs reordering', data: restocked });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
+      return;
+    }
+    res.status(500).json({ success: false, message: 'Failed to reorder' });
   }
 });
 

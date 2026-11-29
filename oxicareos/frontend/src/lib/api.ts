@@ -159,6 +159,7 @@ export const pharmacyApi = {
     return apiFetch(`/pharmacy/medicines?${query}`);
   },
   getLowStock: () => apiFetch("/pharmacy/low-stock"),
+  reorder: (ids?: string[]) => apiFetch("/pharmacy/medicines/reorder", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }),
   addMedicine: (data: unknown) =>
     apiFetch("/pharmacy/medicines", { method: "POST", body: JSON.stringify(data) }),
   listOrders: (status?: string) => apiFetch(`/pharmacy/orders${status ? `?status=${status}` : ""}`),

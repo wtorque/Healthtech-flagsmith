@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlaskConical, Clock, CheckCircle2, AlertCircle, X } from "lucide-react";
-import { labApi } from "@/lib/api";
+import { FlaskConical, Clock, CheckCircle2, AlertCircle, X, Plus } from "lucide-react";
+import { ApiError, labApi, patientApi } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { getSessionUser } from "@/lib/session";
 import { Button, EmptyState, Skeleton } from "@/components/ui";
@@ -75,10 +75,80 @@ function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () 
   );
 }
 
+interface CatalogItem { code: string; name: string; category: string; price: number; sampleType?: string | null; preparation?: string | null }
+interface PatientOption { id: string; patientId: string; firstName: string; lastName: string }
+
+/** Walk-in / outside-prescription test order from the lab desk. Backend: POST /lab (ADMIN, LAB_TECH). */
+function NewOrderModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [patients, setPatients] = useState<PatientOption[]>([]);
+  const [q, setQ] = useState("");
+  const [patientId, setPatientId] = useState("");
+  const [testCode, setTestCode] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    labApi.catalog().then((r) => setCatalog(r.data as CatalogItem[])).catch(() => setError("Could not load the test catalogue."));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      patientApi.list({ search: q || undefined, limit: 50 }).then((r) => setPatients(r.data as PatientOption[])).catch(() => setPatients([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const chosen = catalog.find((c) => c.code === testCode);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!patientId || !testCode) return setError("Choose a patient and a test.");
+    setBusy(true);
+    setError("");
+    try {
+      await labApi.create({ patientId, testCode, remarks: remarks.trim() || undefined });
+      toast("success", `${chosen?.name ?? "Test"} ordered`);
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not create the order.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fld: React.CSSProperties = { display: "grid", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" };
+  return (
+    <div role="dialog" aria-modal="true" aria-label="New test order" onClick={onClose} style={{ position: "fixed", inset: 0, background: "var(--bg-overlay)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <form className="card animate-scaleIn" onClick={(e) => e.stopPropagation()} onSubmit={submit} style={{ width: "100%", maxWidth: 560, padding: 24, display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ fontSize: 18, fontWeight: 700 }}>New test order</h2>
+          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm" aria-label="Close"><X size={16} /></button>
+        </div>
+        <label style={fld}>Find patient<input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, patient ID or phone" /></label>
+        <label style={fld}>Patient *
+          <select className="input" value={patientId} onChange={(e) => setPatientId(e.target.value)} required>
+            <option value="">Select a patient</option>
+            {patients.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName} ({p.patientId})</option>)}
+          </select>
+        </label>
+        <label style={fld}>Test *
+          <select className="input" value={testCode} onChange={(e) => setTestCode(e.target.value)} required>
+            <option value="">Select a test</option>
+            {catalog.map((c) => <option key={c.code} value={c.code}>{c.name} · ₹{c.price}</option>)}
+          </select>
+        </label>
+        {chosen?.preparation && <p style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Preparation: {chosen.preparation}</p>}
+        <label style={fld}>Remarks<input className="input" value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. Outside prescription from Dr. …" /></label>
+        {error && <p role="alert" style={{ color: "var(--error)", fontSize: 13 }}>{error}</p>}
+        <div style={{ display: "flex", gap: 8 }}><Button type="submit" loading={busy}>Create order</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
+      </form>
+    </div>
+  );
+}
+
 export default function LabPage() {
   const toast = useToast();
   const [role] = useState(() => getSessionUser()?.role ?? "");
   const canProcess = role === "LAB_TECH" || role === "ADMIN";
+  const [ordering, setOrdering] = useState(false);
   const [tests, setTests] = useState<LabTest[] | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("ALL");
@@ -127,9 +197,11 @@ export default function LabPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Laboratory</h1>
-          <p className="page-subtitle">Sample collection, processing and result release. Doctors order tests from their workspace.</p>
+          <p className="page-subtitle">Sample collection, processing and result release. Doctors order from their workspace; the lab desk can order walk-in tests here.</p>
         </div>
+        {canProcess && <Button size="sm" onClick={() => setOrdering(true)}><Plus size={14} /> New test order</Button>}
       </div>
+      {ordering && <NewOrderModal onClose={() => setOrdering(false)} onDone={() => { setOrdering(false); void load(); }} />}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "24px" }}>
         {stats.map((s) => (

@@ -269,11 +269,12 @@ router.post('/:id/portal-account', authorize('ADMIN', 'RECEPTIONIST'), async (re
 // DELETE /api/v1/patients/:id (soft delete)
 router.delete('/:id', authorize('ADMIN'), async (req: AuthRequest, res: Response) => {
   try {
-    await prisma.patient.update({
-      where: { id: req.params.id as string },
-      data: { isActive: false },
-    });
-
+    const updated = await prisma.patient.updateMany({ where: { id: String(req.params.id) }, data: { isActive: false } });
+    if (!updated.count) {
+      res.status(404).json({ success: false, message: 'Patient not found' });
+      return;
+    }
+    await audit(req, 'DEACTIVATE_PATIENT', 'Patient', String(req.params.id));
     res.json({ success: true, message: 'Patient deactivated successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to deactivate patient' });

@@ -1,7 +1,10 @@
+import { audit } from '../lib/audit';
 import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
+
+const APPOINTMENT_STATUSES = ['REQUESTED', 'SCHEDULED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 
 const router = Router();
 router.use(authenticate);
@@ -9,22 +12,27 @@ router.use(authenticate);
 router.use(requireStaff);
 
 // GET /api/v1/appointments
-router.get('/', async (req: AuthRequest, res: Response) => {
+// Appointments (with symptoms) are clinical data: front desk, nursing and doctors only.
+// A doctor sees only their own appointments.
+router.get('/', authorize('ADMIN', 'RECEPTIONIST', 'NURSE', 'DOCTOR'), async (req: AuthRequest, res: Response) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
-    const status = req.query.status as string;
-    const doctorId = req.query.doctorId as string;
-    const date = req.query.date as string;
+    const page = Math.max(1, Math.min(10_000, parseInt(req.query.page as string, 10) || 1));
+    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit as string, 10) || 20));
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const doctorId = typeof req.query.doctorId === 'string' ? req.query.doctorId : undefined;
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : undefined;
     const skip = (page - 1) * limit;
 
     const where: Record<string, unknown> = {};
-    if (status) where.status = status;
+    if (status && APPOINTMENT_STATUSES.includes(status as (typeof APPOINTMENT_STATUSES)[number])) where.status = status;
     if (doctorId) where.doctorId = doctorId;
+    if (req.user!.role === 'DOCTOR') {
+      const me = await prisma.doctor.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      where.doctorId = me?.id ?? '00000000-0000-0000-0000-000000000000';
+    }
     if (date) {
-      const start = new Date(date);
-      const end = new Date(date);
-      end.setDate(end.getDate() + 1);
+      const start = new Date(`${date}T00:00:00+05:30`);
+      const end = new Date(start.getTime() + 86_400_000);
       where.scheduledAt = { gte: start, lt: end };
     }
 
@@ -109,17 +117,31 @@ router.post('/', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), async (req: AuthR
 });
 
 // PATCH /api/v1/appointments/:id/status
-router.patch('/:id/status', async (req: AuthRequest, res: Response) => {
+router.patch('/:id/status', authorize('ADMIN', 'RECEPTIONIST', 'DOCTOR'), async (req: AuthRequest, res: Response) => {
   try {
-    const { status, cancelReason } = req.body;
-
+    const { status, cancelReason } = z
+      .object({ status: z.enum(APPOINTMENT_STATUSES), cancelReason: z.string().trim().max(500).optional() })
+      .parse(req.body);
+    const existing = await prisma.appointment.findUnique({ where: { id: String(req.params.id) }, include: { doctor: { select: { userId: true } } } });
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Appointment not found' });
+      return;
+    }
+    if (req.user!.role === 'DOCTOR' && existing.doctor.userId !== req.user!.id) {
+      res.status(403).json({ success: false, message: 'You can only update your own appointments' });
+      return;
+    }
     const appointment = await prisma.appointment.update({
-      where: { id: req.params.id as string },
+      where: { id: existing.id },
       data: { status, ...(cancelReason && { cancelReason }) },
     });
-
+    await audit(req, 'UPDATE_APPOINTMENT_STATUS', 'Appointment', existing.id, { from: existing.status, to: status });
     res.json({ success: true, message: 'Appointment status updated', data: appointment });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ success: false, message: 'Invalid status' });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to update appointment' });
   }
 });
@@ -127,11 +149,12 @@ router.patch('/:id/status', async (req: AuthRequest, res: Response) => {
 // DELETE /api/v1/appointments/:id
 router.delete('/:id', authorize('ADMIN', 'RECEPTIONIST'), async (req: AuthRequest, res: Response) => {
   try {
-    await prisma.appointment.update({
-      where: { id: req.params.id as string },
-      data: { status: 'CANCELLED' },
-    });
-
+    const updated = await prisma.appointment.updateMany({ where: { id: String(req.params.id) }, data: { status: 'CANCELLED' } });
+    if (!updated.count) {
+      res.status(404).json({ success: false, message: 'Appointment not found' });
+      return;
+    }
+    await audit(req, 'CANCEL_APPOINTMENT', 'Appointment', String(req.params.id));
     res.json({ success: true, message: 'Appointment cancelled' });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to cancel appointment' });

@@ -12,6 +12,8 @@ import { getSessionUser, homeFor, type SessionUser } from "@/lib/session";
 const ROLE_ONLY: { prefix: string; roles: string[] }[] = [
   { prefix: "/experiments", roles: ["ADMIN"] },
   { prefix: "/workspace", roles: ["DOCTOR"] },
+  { prefix: "/inpatients", roles: ["DOCTOR"] },
+  { prefix: "/rooms", roles: ["ADMIN", "RECEPTIONIST", "NURSE"] },
   { prefix: "/pharmacy/orders", roles: ["ADMIN", "PHARMACIST"] },
 ];
 

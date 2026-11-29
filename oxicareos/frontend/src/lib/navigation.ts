@@ -62,6 +62,7 @@ const I = {
   reports: { href: "/reports", label: "Reports", icon: BarChart3 },
   experiments: { href: "/experiments", label: "Experiments", icon: FlaskRound },
   workspace: { href: "/workspace", label: "My Workspace", icon: ClipboardList },
+  inpatients: { href: "/inpatients", label: "My Inpatients", icon: BedDouble },
   settings: { href: "/settings", label: "Settings", icon: Settings },
 } satisfies Record<string, NavItem>;
 
@@ -79,11 +80,13 @@ function staffNavigation(role: string, flags: NavFlags): Navigation {
 }
 
 function staffNavigationAll(role: string): Navigation {
-  const clinical: NavItem[] = [I.patients, I.appointments, I.doctors, I.rooms];
+  // Bed management belongs to the admissions desk and nursing; doctors only see their own inpatients.
+  const canManageBeds = ["ADMIN", "RECEPTIONIST", "NURSE"].includes(role);
+  const clinical: NavItem[] = [I.patients, I.appointments, I.doctors, ...(canManageBeds ? [I.rooms] : [])];
   const operations: NavItem[] = [I.billing, I.pharmacy, I.lab, I.chat];
   if (role === "PHARMACIST" || role === "ADMIN") operations.splice(2, 0, I.pharmacyOrders);
   const analytics: NavItem[] = [I.reports, ...(role === "ADMIN" ? [I.experiments] : [])];
-  const overview: NavItem[] = role === "DOCTOR" ? [I.workspace, I.dashboard] : [I.dashboard];
+  const overview: NavItem[] = role === "DOCTOR" ? [I.workspace, I.inpatients, I.dashboard] : [I.dashboard];
 
   const sections: NavSection[] = [
     { label: "Overview", items: overview },
@@ -93,7 +96,9 @@ function staffNavigationAll(role: string): Navigation {
   ];
 
   const primaryByRole: Record<string, NavItem[]> = {
-    DOCTOR: [I.workspace, I.patients, I.appointments, I.chat],
+    DOCTOR: [I.workspace, I.inpatients, I.patients, I.chat],
+    RECEPTIONIST: [I.rooms, I.patients, I.dashboard, I.chat],
+    NURSE: [I.rooms, I.patients, I.lab, I.chat],
     LAB_TECH: [I.lab, I.patients, I.dashboard, I.chat],
     PHARMACIST: [I.pharmacyOrders, I.pharmacy, I.dashboard, I.chat],
     ADMIN: [I.dashboard, I.patients, I.experiments, I.appointments],

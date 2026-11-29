@@ -9,6 +9,7 @@ import { Badge, Button, Card, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { ErrorCard, StatusBadge, sectionTitle } from "@/components/portal/common";
 import { formatDate } from "@/lib/utils";
+import { getSessionUser } from "@/lib/session";
 
 // Patient record for staff: profile, bed allotment (admit / discharge), visits incl. follow-ups,
 // lab tests and prescriptions. Backend enforces staff-only access.
@@ -18,7 +19,7 @@ interface Detail {
   bloodGroup?: string | null; phone: string; email?: string | null; address?: string | null; city?: string | null;
   emergencyContact?: string | null; emergencyPhone?: string | null; insuranceProvider?: string | null;
   allergies: string[]; chronicConditions: string[];
-  admissions: { id: string; admissionId: string; admittedAt: string; dischargedAt?: string | null; admissionReason: string; diagnosis?: string | null; roomId: string; room: { roomNumber: string; type: string; floor: number; wing?: string | null } }[];
+  admissions: { id: string; admissionId: string; admittedAt: string; dischargedAt?: string | null; admissionReason: string; diagnosis?: string | null; roomId: string; attendingDoctor?: { specialization: string; user: { profile: { firstName: string; lastName: string } | null } } | null; room: { roomNumber: string; type: string; floor: number; wing?: string | null } }[];
   appointments: { id: string; appointmentId: string; type: string; status: string; scheduledAt: string; symptoms?: string | null; diagnosis?: string | null; followUpDate?: string | null; notes?: string | null; doctor: { specialization: string; user: { profile: { firstName: string; lastName: string } | null } } }[];
   labTests: { id: string; testId: string; testName: string; status: string; results?: string | null; normalRange?: string | null; unit?: string | null; createdAt: string }[];
   prescriptions: { id: string; prescriptionId: string; status: string; diagnosis?: string | null; createdAt: string; items: { id: string; dosage: string; frequency: string; duration: string; medicine: { name: string } }[] }[];
@@ -82,6 +83,11 @@ export default function PatientDetailPage() {
   const [error, setError] = useState("");
   const [discharging, setDischarging] = useState(false);
   const [now] = useState(() => Date.now());
+  // Admissions desk only (receptionist/admin) admits, transfers and discharges; others see the bed.
+  const [desk, setDesk] = useState(false);
+  useEffect(() => {
+    setDesk(["ADMIN", "RECEPTIONIST"].includes(getSessionUser()?.role ?? "")); // eslint-disable-line react-hooks/set-state-in-effect -- session lives in localStorage
+  }, []);
 
   const load = useCallback(async () => {
     setError("");
@@ -106,7 +112,7 @@ export default function PatientDetailPage() {
     setDischarging(true);
     try {
       await roomApi.dischargePatient(active.roomId, "Discharged from patient record");
-      toast("success", `Discharged from ${active.room.roomNumber}; the bed is free again`);
+      toast("success", `Discharged from ${active.room.roomNumber}; the bed goes to cleaning`);
       await load();
     } catch (e) {
       toast("error", e instanceof Error ? e.message : "Discharge failed");
@@ -141,11 +147,14 @@ export default function PatientDetailPage() {
             <div>
               <p style={{ fontWeight: 700, color: "var(--text-primary)" }}>Admitted · {active.room.roomNumber} ({active.room.type.replace(/_/g, " ").toLowerCase()}, floor {active.room.floor}{active.room.wing ? `, ${active.room.wing}` : ""})</p>
               <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Since {formatDate(active.admittedAt)} {formatDate(active.admittedAt, "time")} · {active.admissionReason}{active.diagnosis ? ` · ${active.diagnosis}` : ""} · {active.admissionId}</p>
+              <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Attending: {active.attendingDoctor?.user.profile ? `Dr. ${active.attendingDoctor.user.profile.firstName} ${active.attendingDoctor.user.profile.lastName} (${active.attendingDoctor.specialization})` : "not assigned"}</p>
             </div>
-            <Button size="sm" variant="secondary" loading={discharging} onClick={() => void discharge()}>Discharge &amp; free bed</Button>
+            {desk && <Button size="sm" variant="secondary" loading={discharging} onClick={() => void discharge()}>Discharge (bed to cleaning)</Button>}
           </div>
-        ) : (
+        ) : desk ? (
           <AdmitForm patientId={p.id} onDone={load} />
+        ) : (
+          <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Not admitted. Admissions and bed allotment are done at the admissions desk (reception).</p>
         )}
       </Card>
 

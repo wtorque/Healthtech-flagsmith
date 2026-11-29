@@ -95,6 +95,27 @@ model StaffProfile {
 // DOCTORS & DEPARTMENTS
 // =============================================
 
+// Hospitals and clinics on the platform. Coordinates drive nearest-doctor matching for triage.
+model Hospital {
+  id             String   @id @default(uuid())
+  code           String   @unique // stable id used in Flagsmith segments, e.g. hosp_hyd_01
+  name           String
+  city           String
+  address        String
+  latitude       Float
+  longitude      Float
+  emergencyPhone String
+  isPilot        Boolean  @default(false)
+  isActive       Boolean  @default(true)
+
+  doctors        Doctor[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("hospitals")
+}
+
 model Department {
   id          String   @id @default(uuid())
   name        String   @unique
@@ -124,10 +145,14 @@ model Doctor {
   consultationFee   Float
   isAvailable       Boolean  @default(true)
   bio               String?
+  hospitalId        String?
+  rating            Float    @default(4.5)
+  nextAvailableSlot DateTime?
   
   // Relations
   user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   department        Department   @relation(fields: [departmentId], references: [id])
+  hospital          Hospital?    @relation(fields: [hospitalId], references: [id])
   appointments      Appointment[]
   schedules         DoctorSchedule[]
   prescriptions     Prescription[]
@@ -242,6 +267,11 @@ model Appointment {
   requestedByPatient Boolean @default(false)
   consultationNotes  String?
   followUpNotes      String?
+  // Pre-consultation brief from the guest symptom check, attached only after explicit consent.
+  // Holds masked text (no names, phones or IDs).
+  triageBrief        Json?
+  triageUrgencyTier  Int?      // 1 self-care, 2 specialist, 3 emergency
+  triageConsentAt    DateTime?
   
   // Relations
   patient         Patient      @relation(fields: [patientId], references: [id])
@@ -486,7 +516,11 @@ model Notification {
 
 model AuditLog {
   id          String   @id @default(uuid())
-  userId      String
+  // Null for system events, e.g. Flagsmith governance webhooks.
+  userId      String?
+  // CLINICAL (default) | CLINICAL_CONSENT | FLAGSMITH_GOVERNANCE | AUTH
+  category    String   @default("CLINICAL")
+  metadata    Json?
   action      String
   entity      String
   entityId    String?
@@ -495,10 +529,11 @@ model AuditLog {
   ipAddress   String?
   userAgent   String?
   
-  user        User     @relation(fields: [userId], references: [id])
+  user        User?    @relation(fields: [userId], references: [id])
   
   createdAt   DateTime @default(now())
   
+  @@index([category, createdAt])
   @@map("audit_logs")
 }
 

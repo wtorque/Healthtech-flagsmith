@@ -24,11 +24,11 @@ router.get("/", async (req: Request, res: Response) => {
 
     if (search) {
       where.OR = [
-        { email: { contains: search, mode: 'insensitive' } },
-        { profile: { firstName: { contains: search, mode: 'insensitive' } } },
-        { profile: { lastName: { contains: search, mode: 'insensitive' } } },
-        { staffProfile: { employeeId: { contains: search, mode: 'insensitive' } } },
-        { staffProfile: { designation: { contains: search, mode: 'insensitive' } } },
+        { email: { contains: search, mode: 'insensitive' as const } },
+        { profile: { firstName: { contains: search, mode: 'insensitive' as const } } },
+        { profile: { lastName: { contains: search, mode: 'insensitive' as const } } },
+        { staffProfile: { employeeId: { contains: search, mode: 'insensitive' as const } } },
+        { staffProfile: { designation: { contains: search, mode: 'insensitive' as const } } },
       ];
     }
 

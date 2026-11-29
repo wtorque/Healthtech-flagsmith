@@ -15,6 +15,8 @@ async function main() {
     prisma.department.upsert({ where: { code: 'GYNE' }, update: {}, create: { name: 'Gynecology', code: 'GYNE', description: "Women's health care" } }),
     prisma.department.upsert({ where: { code: 'DERM' }, update: {}, create: { name: 'Dermatology', code: 'DERM', description: 'Skin care' } }),
     prisma.department.upsert({ where: { code: 'EMER' }, update: {}, create: { name: 'Emergency', code: 'EMER', description: 'Emergency services' } }),
+    prisma.department.upsert({ where: { code: 'GENM' }, update: {}, create: { name: 'General Medicine', code: 'GENM', description: 'Primary and general adult care' } }),
+    prisma.department.upsert({ where: { code: 'ENT' }, update: {}, create: { name: 'ENT', code: 'ENT', description: 'Ear, nose and throat care' } }),
   ]);
 
   // ── Admin User ─────────────────────────────────
@@ -42,6 +44,24 @@ async function main() {
     },
   });
 
+  // ── Hospitals (fictional names, real Hyderabad coordinates) ─────────
+  console.log('Creating hospitals...');
+  const hospitalsData = [
+    { code: 'hosp_hyd_01', name: 'OxiCare City Hospital', city: 'Hyderabad', address: 'Road No. 12, Banjara Hills, Hyderabad 500034', latitude: 17.4126, longitude: 78.4482, emergencyPhone: '108', isPilot: true },
+    { code: 'hosp_hyd_02', name: 'OxiCare Clinic Madhapur', city: 'Hyderabad', address: 'Hitech City Road, Madhapur, Hyderabad 500081', latitude: 17.4483, longitude: 78.3915, emergencyPhone: '108', isPilot: true },
+    { code: 'hosp_hyd_03', name: 'OxiCare Community Hospital', city: 'Hyderabad', address: 'SD Road, Secunderabad, Hyderabad 500003', latitude: 17.4399, longitude: 78.4983, emergencyPhone: '108', isPilot: false },
+  ];
+  const hospitals = await Promise.all(
+    hospitalsData.map((h) => prisma.hospital.upsert({ where: { code: h.code }, update: h, create: h })),
+  );
+  const hospitalId = (code: string) => hospitals.find((h) => h.code === code)!.id;
+  // Next slots relative to seeding time, so the demo always shows upcoming availability.
+  const slotIn = (hours: number) => {
+    const d = new Date(Date.now() + hours * 3600_000);
+    d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+    return d;
+  };
+
   // ── Doctor Users ───────────────────────────────
   console.log('Creating doctors...');
   const doctorPassword = await bcrypt.hash('Doctor@123456', 12);
@@ -51,7 +71,24 @@ async function main() {
     { email: 'suresh.patel@hospital.com', firstName: 'Suresh', lastName: 'Patel', deptCode: 'ORTH', spec: 'Orthopedic Surgeon', qual: 'MS (Orthopaedics)', exp: 12, fee: 600, empId: 'DOC-002', license: 'MCI-ORTH-002' },
     { email: 'rekha.gupta@hospital.com', firstName: 'Rekha', lastName: 'Gupta', deptCode: 'PEDI', spec: 'Pediatrician', qual: 'MD (Pediatrics)', exp: 10, fee: 500, empId: 'DOC-003', license: 'MCI-PEDI-003' },
     { email: 'vijay.sharma@hospital.com', firstName: 'Vijay', lastName: 'Sharma', deptCode: 'NEUR', spec: 'Neurologist', qual: 'DM (Neurology)', exp: 18, fee: 1000, empId: 'DOC-004', license: 'MCI-NEUR-004' },
+    { email: 'kavya.reddy@hospital.com', firstName: 'Kavya', lastName: 'Reddy', deptCode: 'GENM', spec: 'General Physician', qual: 'MD (General Medicine)', exp: 9, fee: 400, empId: 'DOC-005', license: 'MCI-GENM-005' },
+    { email: 'arjun.rao@hospital.com', firstName: 'Arjun', lastName: 'Rao', deptCode: 'GENM', spec: 'General Physician', qual: 'MBBS, MD', exp: 6, fee: 350, empId: 'DOC-006', license: 'MCI-GENM-006' },
+    { email: 'farah.khan@hospital.com', firstName: 'Farah', lastName: 'Khan', deptCode: 'ENT', spec: 'ENT Specialist', qual: 'MS (ENT)', exp: 11, fee: 600, empId: 'DOC-007', license: 'MCI-ENT-007' },
+    { email: 'nikhil.varma@hospital.com', firstName: 'Nikhil', lastName: 'Varma', deptCode: 'DERM', spec: 'Dermatologist', qual: 'MD (Dermatology)', exp: 8, fee: 700, empId: 'DOC-008', license: 'MCI-DERM-008' },
+    { email: 'lakshmi.iyer@hospital.com', firstName: 'Lakshmi', lastName: 'Iyer', deptCode: 'GYNE', spec: 'Gynecologist', qual: 'MS (OBG)', exp: 14, fee: 750, empId: 'DOC-009', license: 'MCI-GYNE-009' },
   ];
+  // Which hospital each doctor works at, rating and hours until their next free slot.
+  const placement: Record<string, { hosp: string; rating: number; nextInHours: number }> = {
+    'DOC-001': { hosp: 'hosp_hyd_01', rating: 4.8, nextInHours: 5 },
+    'DOC-002': { hosp: 'hosp_hyd_03', rating: 4.6, nextInHours: 20 },
+    'DOC-003': { hosp: 'hosp_hyd_02', rating: 4.7, nextInHours: 3 },
+    'DOC-004': { hosp: 'hosp_hyd_01', rating: 4.5, nextInHours: 26 },
+    'DOC-005': { hosp: 'hosp_hyd_01', rating: 4.6, nextInHours: 2 },
+    'DOC-006': { hosp: 'hosp_hyd_02', rating: 4.4, nextInHours: 1 },
+    'DOC-007': { hosp: 'hosp_hyd_02', rating: 4.7, nextInHours: 4 },
+    'DOC-008': { hosp: 'hosp_hyd_03', rating: 4.5, nextInHours: 6 },
+    'DOC-009': { hosp: 'hosp_hyd_03', rating: 4.8, nextInHours: 8 },
+  };
 
   for (const d of doctorsData) {
     const dept = departments.find(dep => dep.code === d.deptCode)!;
@@ -68,17 +105,20 @@ async function main() {
           create: {
             firstName: d.firstName,
             lastName: d.lastName,
-            city: 'Mumbai',
-            state: 'Maharashtra',
+            city: 'Hyderabad',
+            state: 'Telangana',
           },
         },
       },
     });
 
+    const where = placement[d.empId];
+    const placed = { hospitalId: hospitalId(where.hosp), rating: where.rating, nextAvailableSlot: slotIn(where.nextInHours) };
     await prisma.doctor.upsert({
       where: { employeeId: d.empId },
-      update: {},
+      update: placed,
       create: {
+        ...placed,
         userId: user.id,
         departmentId: dept.id,
         employeeId: d.empId,

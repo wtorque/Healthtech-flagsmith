@@ -5,9 +5,9 @@ import { useState } from "react";
 import { ArrowRight, HeartPulse } from "lucide-react";
 import { ApiError, authApi } from "@/lib/api";
 import { afterSignIn } from "@/lib/session";
-import { hasHandoff } from "@/lib/symptom/handoff";
+import { hasPendingTriage } from "@/lib/triage-storage";
 
-// Patient self sign-up (docs/symptom-chat.md §6). Creates a PATIENT account only.
+// Patient self sign-up: the after-chat sign-in bridge for new visitors. Creates a PATIENT account only.
 // Matches the light-only sign-in screen until its U4 redesign.
 
 const field: React.CSSProperties = {
@@ -48,7 +48,7 @@ export default function SignupPage() {
       const data = res.data as { accessToken: string; user: { role: string } };
       localStorage.setItem("accessToken", data.accessToken);
       localStorage.setItem("user", JSON.stringify(data.user));
-      const next = new URLSearchParams(window.location.search).get("next") ?? (hasHandoff() ? "/portal/appointments" : null);
+      const next = new URLSearchParams(window.location.search).get("next") ?? (hasPendingTriage() ? "/book/confirm" : null);
       window.location.href = afterSignIn(data.user.role, next);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create the account. Please try again.");
@@ -154,7 +154,7 @@ export default function SignupPage() {
       <p style={{ textAlign: "center", marginTop: 18, fontSize: 13, color: "#64748B" }}>
         Already have an account? <Link href="/login" style={{ color: "#2563EB", fontWeight: 600 }}>Sign in</Link>
         {" · "}
-        <Link href="/symptom-check" style={{ color: "#2563EB" }}>Check symptoms first</Link>
+        <Link href="/triage" style={{ color: "#2563EB" }}>Check symptoms first</Link>
       </p>
     </div>
   );

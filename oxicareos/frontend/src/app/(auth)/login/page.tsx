@@ -446,7 +446,7 @@ export default function LoginPage() {
           </p>
           <p>
             Not feeling well?{" "}
-            <Link href="/symptom-check" style={{ color: "#2563EB", fontWeight: 600 }}>
+            <Link href="/triage" style={{ color: "#2563EB", fontWeight: 600 }}>
               Check your symptoms
             </Link>{" "}
             (no account needed)

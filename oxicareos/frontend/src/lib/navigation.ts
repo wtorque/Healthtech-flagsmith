@@ -40,7 +40,13 @@ export interface Navigation {
 
 export interface NavFlags {
   aiAssistant: boolean;
+  /** Flagsmith `legacy_static_modules`. Undefined = show them (tests and older callers). */
+  legacy?: boolean;
 }
+
+/** Old staff modules that still show sample data; hidden unless `legacy_static_modules` is ON. */
+export const LEGACY_HREFS = ["/billing", "/doctors", "/reports", "/appointments"];
+export const isLegacyPath = (pathname: string) => LEGACY_HREFS.some((h) => pathname === h || pathname.startsWith(h + "/"));
 
 const I = {
   dashboard: { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -59,7 +65,20 @@ const I = {
   settings: { href: "/settings", label: "Settings", icon: Settings },
 } satisfies Record<string, NavItem>;
 
-function staffNavigation(role: string): Navigation {
+function staffNavigation(role: string, flags: NavFlags): Navigation {
+  const nav = staffNavigationAll(role);
+  if (flags.legacy !== false) return nav;
+  const keep = (i: NavItem) => !LEGACY_HREFS.includes(i.href);
+  return {
+    ...nav,
+    sections: nav.sections.map((s) => ({ ...s, items: s.items.filter(keep) })).filter((s) => s.items.length > 0),
+    tabs: nav.tabs.filter(keep),
+    more: nav.more.filter(keep),
+    hiddenHrefs: [...nav.hiddenHrefs, ...LEGACY_HREFS],
+  };
+}
+
+function staffNavigationAll(role: string): Navigation {
   const clinical: NavItem[] = [I.patients, I.appointments, I.doctors, I.rooms];
   const operations: NavItem[] = [I.billing, I.pharmacy, I.lab, I.chat];
   if (role === "PHARMACIST" || role === "ADMIN") operations.splice(2, 0, I.pharmacyOrders);
@@ -122,7 +141,7 @@ function finish(sections: NavSection[], tabs: NavItem[], footer: NavItem[], acti
 }
 
 export function navigationFor(role: string, flags: NavFlags): Navigation {
-  return role === "PATIENT" ? patientNavigation(flags) : staffNavigation(role);
+  return role === "PATIENT" ? patientNavigation(flags) : staffNavigation(role, flags);
 }
 
 /**

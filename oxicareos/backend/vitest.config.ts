@@ -8,7 +8,7 @@ export default defineConfig({
     testTimeout: 20000,
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: 'file:./test.db',
+      DATABASE_URL: process.env.TEST_DATABASE_URL || 'postgresql://harshh@127.0.0.1:5432/oxicare_os_test?schema=public',
       JWT_SECRET: 'test-jwt-secret',
       JWT_REFRESH_SECRET: 'test-refresh-secret',
       SESSION_SECRET: 'test-session-secret',

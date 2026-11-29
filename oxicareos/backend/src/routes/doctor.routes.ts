@@ -33,8 +33,8 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     if (departmentId) where.departmentId = departmentId;
     if (search) {
       where.OR = [
-        { specialization: { contains: search } },
-        { user: { profile: { firstName: { contains: search } } } },
+        { specialization: { contains: search, mode: 'insensitive' } },
+        { user: { profile: { firstName: { contains: search, mode: 'insensitive' } } } },
       ];
     }
 

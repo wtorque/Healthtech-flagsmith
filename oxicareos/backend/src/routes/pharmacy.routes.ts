@@ -19,9 +19,9 @@ router.get('/medicines', async (req: AuthRequest, res: Response) => {
     const where: Record<string, unknown> = { isActive: true };
     if (search) {
       where.OR = [
-        { name: { contains: search } },
-        { genericName: { contains: search } },
-        { category: { contains: search } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { genericName: { contains: search, mode: 'insensitive' } },
+        { category: { contains: search, mode: 'insensitive' } },
       ];
     }
 

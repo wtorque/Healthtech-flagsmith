@@ -1,12 +1,12 @@
 // Hospital OS V2 — Prisma Schema
-// Full enterprise hospital data model for SQLite
+// Full enterprise hospital data model for PostgreSQL 16 (migrated from SQLite on 2026-11-29)
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

@@ -48,11 +48,11 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     const where = search
       ? {
           OR: [
-            { firstName: { contains: search } },
-            { lastName: { contains: search } },
-            { patientId: { contains: search } },
-            { phone: { contains: search } },
-            { email: { contains: search } },
+            { firstName: { contains: search, mode: 'insensitive' } },
+            { lastName: { contains: search, mode: 'insensitive' } },
+            { patientId: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
           ],
           isActive: true,
         }

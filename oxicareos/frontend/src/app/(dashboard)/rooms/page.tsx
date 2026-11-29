@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BedDouble, Hospital, FlaskConical, Lock, Siren, Baby, Building2, Plus } from "lucide-react";
 import { roomApi } from "@/lib/api";
 import AssignBedModal from "@/components/modals/AssignBedModal";
+import AddRoomModal from "@/components/modals/AddRoomModal";
 
 const typeIcons: Record<string, React.ReactNode> = {
   "ICU": <Hospital className="w-5 h-5" />,
@@ -28,6 +29,7 @@ export default function RoomsPage() {
   const [loading, setLoading] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState<any>(null);
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const [showAddRoom, setShowAddRoom] = useState(false);
 
   useEffect(() => {
     fetchRooms();
@@ -85,7 +87,7 @@ export default function RoomsPage() {
           <h1 className="page-title">Rooms & Beds</h1>
           <p className="page-subtitle">Real-time bed management and occupancy tracking</p>
         </div>
-        <button className="btn btn-primary btn-sm">
+        <button className="btn btn-primary btn-sm" onClick={() => setShowAddRoom(true)}>
           <Plus size={14} /> Add Room
         </button>
       </div>
@@ -260,6 +262,7 @@ export default function RoomsPage() {
         room={selectedRoom}
         onSuccess={fetchRooms}
       />
+      {showAddRoom && <AddRoomModal onClose={() => setShowAddRoom(false)} onSuccess={fetchRooms} />}
     </div>
   );
 }

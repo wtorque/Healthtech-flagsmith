@@ -28,6 +28,15 @@ export function homeFor(role: string): string {
   return "/dashboard";
 }
 
+/**
+ * Where to go after sign-in or sign-up. A `?next=` path is honoured only for patients and only
+ * inside the portal, so it cannot become an open redirect or send a patient to staff screens.
+ */
+export function afterSignIn(role: string, next: string | null): string {
+  if (role === "PATIENT" && next && /^\/portal(\/[A-Za-z0-9/_-]*)?$/.test(next)) return next;
+  return homeFor(role);
+}
+
 const listeners = new Set<() => void>();
 /** Lets per-user caches (flags, experiment assignments) reset on sign-out or account switch. */
 export function onSessionEnd(fn: () => void): () => void {

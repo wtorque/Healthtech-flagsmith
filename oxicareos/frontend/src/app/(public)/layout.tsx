@@ -3,8 +3,8 @@ import Link from "next/link";
 import { HeartPulse } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "OxiCareOS — symptom check",
-  description: "Tell us your symptoms. OxiCareOS helps you see how urgent it is and which doctor to meet.",
+  title: "OxiCareOS",
+  description: "Check your symptoms with MedVi, or book a consultation.",
 };
 
 /** Public pages (no account). Plain solid chrome; content on solid surfaces. */

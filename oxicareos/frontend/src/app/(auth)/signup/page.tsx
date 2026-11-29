@@ -5,7 +5,6 @@ import { useState } from "react";
 import { ArrowRight, HeartPulse } from "lucide-react";
 import { ApiError, authApi } from "@/lib/api";
 import { afterSignIn } from "@/lib/session";
-import { hasPendingTriage } from "@/lib/triage-storage";
 
 // Patient self sign-up: the after-chat sign-in bridge for new visitors. Creates a PATIENT account only.
 // Matches the light-only sign-in screen until its U4 redesign.
@@ -48,7 +47,7 @@ export default function SignupPage() {
       const data = res.data as { accessToken: string; user: { role: string } };
       localStorage.setItem("accessToken", data.accessToken);
       localStorage.setItem("user", JSON.stringify(data.user));
-      const next = new URLSearchParams(window.location.search).get("next") ?? (hasPendingTriage() ? "/book/confirm" : null);
+      const next = new URLSearchParams(window.location.search).get("next");
       window.location.href = afterSignIn(data.user.role, next);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not create the account. Please try again.");

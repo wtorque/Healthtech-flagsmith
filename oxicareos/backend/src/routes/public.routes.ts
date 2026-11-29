@@ -3,21 +3,19 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { getFlagProvider } from '../lib/flagsmith/client';
-import { rankingWeights, triageAiConfig } from '../lib/flagsmith/remote-config';
-import { ollamaEnabled } from '../lib/ai/ollama-transport';
-import { ChatBody, DOCTORS, type ChatResponse, type DoctorType } from '../lib/symptom/contract';
-import { SymptomChatError, symptomChat } from '../lib/symptom/chat';
+import { rankingWeights } from '../lib/flagsmith/remote-config';
+import { DOCTORS } from '../lib/symptom/contract';
 import { CITY_CENTERS, haversineKm, rankDoctors, SPECIALTY_LABEL } from '../lib/hospitals/match';
 import { TRIAGE_CTA_EXPERIMENT } from '../lib/experiments/registry';
 import { resolveAssignment } from '../lib/experiments/assignment';
 import { recordExperimentEvent } from '../lib/experiments/events';
 
 /**
- * /api/v1/public — the zero-auth front door (docs/blueprint/PRD.md §3, Zone 1).
+ * /api/v1/public — the zero-auth front door (docs/blueprint/PRD.md §3, Zone 1). The symptom chat
+ * itself now lives only in MedVi; no endpoint here accepts symptom text.
  *
  * - No account, nothing written about the visitor except pseudonymous experiment events.
  * - Request bodies are never logged; a 10 kb body limit is mounted in server.ts.
- * - Red flags are decided in code BEFORE any model call and are never behind a flag.
  * - Flags are read with Local Evaluation (no network per request).
  */
 const router = Router();
@@ -45,86 +43,18 @@ const safe =
 const anonIdSchema = z.string().uuid();
 const guestUser = (anonId: string) => ({ id: `anon_${anonId}`, role: 'GUEST', isSynthetic: false });
 
-/** Urgency → the 3 tiers the UI shows. */
-export function tierOf(result: ChatResponse): 1 | 2 | 3 {
-  if (result.kind === 'redflag') return 3;
-  if (result.kind !== 'guidance') return 1;
-  if (result.urgency === 'emergency') return 3;
-  return result.urgency === 'home_watch' ? 1 : 2;
-}
-
-// GET /api/v1/public/triage/status — what the front door may show
+// GET /api/v1/public/triage/status — what the front door and the sign-in page may show
 router.get('/triage/status', safe(async (_req: Request, res: Response) => {
   const flags = await getFlagProvider().getEnvironmentFlags();
-  const ai = triageAiConfig(flags.triage_ai_config).value;
   res.json({
     success: true,
     data: {
       enabled: flags.guest_triage_entry.enabled,
-      aiPaused: flags.ops_ai_paused.enabled,
-      aiAvailable: ollamaEnabled() && ai.provider !== 'rules_only' && !flags.ops_ai_paused.enabled,
-      maxTurns: ai.max_guest_turns,
-      // Used by the sign-in page, which has no session to evaluate flags with.
       // Seeded demo account: sent only while the flag is ON, and never from a production server.
       demoLogin: flags.show_demo_button.enabled && process.env.NODE_ENV !== 'production' ? { email: 'admin@hospital.com', password: 'Admin@123456' } : null,
     },
   });
 }));
-
-// POST /api/v1/public/triage/chat
-router.post('/triage/chat', strict, async (req: Request, res: Response) => {
-  const flags = await getFlagProvider().getEnvironmentFlags();
-  if (!flags.guest_triage_entry.enabled) {
-    res.status(404).json({ success: false, code: 'FEATURE_DISABLED', message: 'The symptom check is not available right now.' });
-    return;
-  }
-  try {
-    // Cheap shape check first, so an oversized array is never walked by zod.
-    const msgs = (req.body as { messages?: unknown } | undefined)?.messages;
-    if (!Array.isArray(msgs) || msgs.length > 14) {
-      res.status(400).json({ success: false, code: 'VALIDATION', message: 'Invalid request', errors: ['messages'] });
-      return;
-    }
-    const body = ChatBody.parse(req.body);
-    const ai = triageAiConfig(flags.triage_ai_config).value;
-    const aiPaused = flags.ops_ai_paused.enabled;
-    const userTurns = body.messages.filter((m) => m.role === 'user').length;
-
-    const controller = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) controller.abort(); // visitor left: stop the model call
-    });
-    // One model call in flight per IP (a client-chosen session id must not multiply slots).
-    const result = await symptomChat(body, undefined, {
-      key: req.ip ?? 'unknown',
-      signal: controller.signal,
-      rulesOnly: aiPaused || ai.provider === 'rules_only' || userTurns > ai.max_guest_turns,
-      temperature: ai.temperature,
-    });
-    const specialty: DoctorType | undefined = result.kind === 'guidance' ? result.doctor : undefined;
-    res.json({
-      success: true,
-      data: {
-        ...result,
-        tier: tierOf(result),
-        specialty,
-        specialtyLabel: specialty ? SPECIALTY_LABEL[specialty] : undefined,
-        aiPaused,
-      },
-    });
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      // Field paths only; never echo the submitted text back.
-      res.status(400).json({ success: false, code: 'VALIDATION', message: 'Invalid request', errors: error.errors.map((e) => e.path.join('.')) });
-      return;
-    }
-    if (error instanceof SymptomChatError && error.code === 'BUSY') {
-      res.status(503).json({ success: false, code: 'BUSY', message: 'Please wait for the current answer, then try again.' });
-      return;
-    }
-    res.status(503).json({ success: false, code: 'AI_UNAVAILABLE', message: 'The symptom check could not answer right now. Please try again.' });
-  }
-});
 
 const originSchema = z
   .object({

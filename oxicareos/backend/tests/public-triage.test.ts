@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { randomUUID } from 'crypto';
 import app from '../src/server';
@@ -8,7 +8,7 @@ import { FeatureName } from '../src/lib/flagsmith/features';
 import { DEFAULT_RANKING_WEIGHTS } from '../src/lib/flagsmith/remote-config';
 import { rankDoctors, specialtyMatch, type DoctorCandidate } from '../src/lib/hospitals/match';
 
-// Verification Gate 3 (docs/blueprint/tasks.md): public triage, kill switch, ranking, privacy.
+// Public front door: doctor ranking and the guest experiment endpoints.
 
 type Over = Partial<Record<FeatureName, { enabled: boolean; value?: string | null }>>;
 function provider(over: Over = {}): FlagProvider {
@@ -19,9 +19,6 @@ function provider(over: Over = {}): FlagProvider {
   };
   return { configured: true, mode: 'local', getIdentityFlags: async () => make(), getEnvironmentFlags: async () => make(), trackExposure() {}, trackEvent() {} };
 }
-
-const adult = { ageGroup: 'adult', pregnant: false, conditions: [], conditionsKnown: true };
-const chat = (text: string, language = 'en') => ({ language, profile: adult, messages: [{ role: 'user', text }] });
 
 beforeAll(async () => {
   const dept = await prisma.department.upsert({ where: { code: 'TGEN' }, update: {}, create: { name: 'Test General', code: 'TGEN' } });
@@ -36,70 +33,21 @@ beforeAll(async () => {
 });
 
 beforeEach(() => setFlagProvider(provider({ guest_triage_entry: { enabled: true } })));
-afterEach(() => {
-  vi.unstubAllGlobals();
-  delete process.env.AI_PROVIDER;
-});
 afterAll(() => setFlagProvider(undefined));
 
-describe('public triage chat', () => {
-  it.each([
-    ['en', 'my chest pain is spreading to my left arm'],
-    ['hi', 'सीने में दर्द हो रहा है'],
-    ['en', 'saans nahi aa rahi'], // Hinglish
-    ['te', 'ఛాతీ నొప్పి ఉంది'],
-  ])('Tier 3 for %s red flag, even with ops_ai_paused', async (language, text) => {
-    setFlagProvider(provider({ guest_triage_entry: { enabled: true }, ops_ai_paused: { enabled: true } }));
-    const res = await request(app).post('/api/v1/public/triage/chat').send(chat(text, language));
-    expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ kind: 'redflag', tier: 3, aiPaused: true });
+describe('front door status', () => {
+  it('follows guest_triage_entry and show_demo_button', async () => {
+    const get = () => request(app).get('/api/v1/public/triage/status');
+    setFlagProvider(provider({ guest_triage_entry: { enabled: false }, show_demo_button: { enabled: false } }));
+    expect((await get()).body.data).toEqual({ enabled: false, demoLogin: null });
+    setFlagProvider(provider({ guest_triage_entry: { enabled: true }, show_demo_button: { enabled: true } }));
+    expect((await get()).body.data).toMatchObject({ enabled: true, demoLogin: { email: 'admin@hospital.com' } });
   });
+});
 
-  it('kill switch: deterministic guidance and the model is never called', async () => {
-    process.env.AI_PROVIDER = 'ollama';
-    const fetchSpy = vi.fn(async () => { throw new Error('model must not be called'); });
-    vi.stubGlobal('fetch', fetchSpy);
-    setFlagProvider(provider({ guest_triage_entry: { enabled: true }, ops_ai_paused: { enabled: true } }));
-    const res = await request(app).post('/api/v1/public/triage/chat').send(chat('I have fever since yesterday'));
-    expect(res.body.data).toMatchObject({ kind: 'guidance', fallback: true, tier: 2, aiPaused: true });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('rules_only remote config also skips the model', async () => {
-    process.env.AI_PROVIDER = 'ollama';
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    setFlagProvider(provider({ guest_triage_entry: { enabled: true }, triage_ai_config: { enabled: true, value: '{"provider":"rules_only"}' } }));
-    const res = await request(app).post('/api/v1/public/triage/chat').send(chat('I have a headache'));
-    expect(res.body.data.fallback).toBe(true);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('raw PII never reaches the AI provider', async () => {
-    process.env.AI_PROVIDER = 'ollama';
-    let sent = '';
-    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: { body?: string }) => {
-      sent = String(init?.body ?? '');
-      const content = JSON.stringify({ type: 'question', category: 'fever', message: 'How many days?', options: ['1 day', '2 days'], urgency: 'home_watch', possible_causes: [], doctor: 'general', watch_for: [], ask_doctor: [] });
-      return new Response(JSON.stringify({ message: { content } }), { status: 200 });
-    }));
-    const res = await request(app).post('/api/v1/public/triage/chat').send(chat('Name: Ravi Kumar, phone 9876543210, ravi@x.in, I have fever'));
-    expect(res.body.data.kind).toBe('question');
-    expect(sent).toContain('fever');
-    for (const pii of ['Ravi Kumar', '9876543210', 'ravi@x.in']) expect(sent).not.toContain(pii);
-  });
-
-  it('enforces the 10 kb body limit and never echoes bad JSON', async () => {
-    const big = await request(app).post('/api/v1/public/triage/chat').set('Content-Type', 'application/json').send(JSON.stringify({ messages: 'x'.repeat(12_000) }));
-    expect(big.status).toBe(413);
-    const bad = await request(app).post('/api/v1/public/triage/chat').set('Content-Type', 'application/json').send('{"secret-text": ');
-    expect(bad.status).toBe(400);
-    expect(JSON.stringify(bad.body)).not.toContain('secret-text');
-  });
-
-  it('is hidden when guest_triage_entry is off', async () => {
-    setFlagProvider(provider({ guest_triage_entry: { enabled: false } }));
-    expect((await request(app).post('/api/v1/public/triage/chat').send(chat('fever'))).status).toBe(404);
+describe('symptom chat', () => {
+  it('is no longer offered by this API: it lives in MedVi', async () => {
+    expect((await request(app).post('/api/v1/public/triage/chat').send({ messages: [] })).status).toBe(404);
   });
 });
 

@@ -4,16 +4,15 @@ One platform for the whole patient journey, built for the **Toggle Wars — Flag
 Experimentation Hackathon** (Track 01: *Test Something Real*):
 
 ```
-Guest symptom check (no login, EN/HI/TE) ─▶ Tier 1 self-care │ Tier 2 nearest right doctor │ Tier 3 call 108/112
-   ─▶ sign in / sign up ─▶ consent preview ─▶ booking with masked triage brief
-   ─▶ doctor workspace: brief + local-AI summary ─▶ tests, prescription ─▶ patient portal: reports, AI assistant, medicines
+Symptom guide in MedVi (EN/HI/TE) ─▶ "Book Nearest Doctor on OxiCareOS" ─▶ sign in / sign up
+   ─▶ consultation request ─▶ doctor workspace ─▶ tests, prescription
+   ─▶ patient portal: reports, AI assistant, medicine safety check (MedVi)
 ```
 
-The triage safety rules (red flags in English, Hindi, Hinglish and Telugu, urgency floors,
-medicine gate, personal-detail masking) are ported verbatim from our patient app **MediSamajh**.
-All AI runs on a **local open-source model (Ollama)**, so health text never leaves the server.
-**Flagsmith** is the control plane: Local Evaluation, remote config, segments, a kill switch, two
-A/B experiments and an HMAC-verified governance webhook. Blueprint: [`docs/blueprint/`](docs/blueprint/).
+The symptom chat lives only in **MedVi**; OxiCareOS links to it and takes the booking. All OxiCareOS
+AI runs on a **local open-source model (Ollama)**. **Flagsmith** is the control plane for both apps:
+Local Evaluation, remote config, segments, a kill switch, A/B experiments and an HMAC-verified
+governance webhook. Original blueprint: [`docs/blueprint/`](docs/blueprint/).
 
 **Experiment 1 (patients):** does a guided report-access experience help more patients actually
 open their medical reports than the traditional report table?
@@ -27,10 +26,8 @@ open their medical reports than the traditional report table?
 | Guardrails | `report_access_failed` rate, time to access (median / p75) |
 | Analysis | Two-proportion z-test, 95% CI on B − A, relative lift, minimum 30 exposed per arm |
 
-**Experiment 2 (guests):** `triage_handoff_cta_experiment`. Does "Share my summary & book" (B)
-lead to more consented bookings than "Book nearest doctor" (A)? Guests are bucketed by an
-anonymous per-tab id. The primary metric `triage_booking_confirmed` is recorded server-side when
-the consented booking commits.
+**Experiment 2 (MedVi visitors):** `exp_result_layout`: does showing "When to see a doctor" before
+the summary get more taps on "Summary for my doctor"?
 
 Full write-up: [`docs/HACKATHON.md`](docs/HACKATHON.md). Flagsmith setup:
 [`docs/flagsmith-setup.md`](docs/flagsmith-setup.md). Progress log: [`PROGRESS.md`](PROGRESS.md).
@@ -103,8 +100,8 @@ environment's client-side key in the browser and a `ser.` key on its server.
 Each change is audit-logged, re-read by the server SDK and sent as Socket.IO `flags:updated`, so open
 screens update without a reload. Only administrators receive config values.
 
-**Emergency AI kill switch.** `ops_ai_paused` stops model calls in both apps: Ollama (guest triage,
-patient assistant, doctor summary) and Gemini (explainer, symptom guide, translator; MedVi answers
+**Emergency AI kill switch.** `ops_ai_paused` stops model calls in both apps: Ollama (patient
+assistant, doctor summary) and Gemini (explainer, symptom guide, translator; MedVi answers
 `503 AI_PAUSED`). Emergency screening and medicine safety checks keep working. If Flagsmith cannot
 be reached the switch reads OFF.
 
@@ -124,12 +121,12 @@ address, so they can remain in browser history.
 | Flag | Type | Used by | If unreachable |
 |---|---|---|---|
 | `patient_report_access_experiment` | A/B (`A` / `B`) | OxiCareOS reports | OFF, control |
-| `triage_handoff_cta_experiment` | A/B (`book_nearest` / `share_and_book`) | OxiCareOS triage | OFF, control |
+| `triage_handoff_cta_experiment` | A/B (`book_nearest` / `share_and_book`) | Nothing since the OxiCareOS chat was removed | OFF, control |
 | `exp_result_layout` | A/B (`summary_first` / `urgency_first`) | MedVi results | `summary_first` |
 | `ops_ai_paused` | Kill switch | Both | OFF |
 | `doctor_ai_summary` | Segment `pilot_hospitals` (`hospital_id` IN hosp_hyd_01, hosp_hyd_02) | OxiCareOS doctor | OFF |
-| `triage_ai_config` | Remote config JSON `{"provider":"ollama"\|"rules_only","max_guest_turns":8,"temperature":0.2}` | OxiCareOS triage | defaults |
-| `hospital_ranking_weights` | Remote config JSON `{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}` | OxiCareOS triage | defaults |
+| `triage_ai_config` | Remote config JSON `{"provider":"ollama"\|"rules_only","max_guest_turns":8,"temperature":0.2}` | Nothing since the chat was removed | defaults |
+| `hospital_ranking_weights` | Remote config JSON `{"specialty":0.45,"distance":0.35,"slot":0.2,"radius_km":20}` | Doctor ranking API only | defaults |
 | `patient_ai_assistant` | Switch | OxiCareOS portal | OFF |
 | `diagnostic_booking`, `pharmacy_ordering` | Switch | OxiCareOS portal | ON |
 | `guest_triage_entry` | Switch | OxiCareOS front door | ON |
@@ -242,8 +239,8 @@ Contract and details: [`docs/ai-assistant-contract.md`](docs/ai-assistant-contra
 ### Tests and builds
 
 ```bash
-cd backend  && npm run build && npm test     # 238 tests (needs the oxicare_os_test database)
-cd frontend && npm test && npm run build     # 15 tests; production build, 34 routes
+cd backend  && npm run build && npm test     # 202 tests (needs the oxicare_os_test database)
+cd frontend && npm test && npm run build     # 15 tests; production build, 33 routes
 cd medvi/health-report-app && npm test && npm run typecheck && npm run build   # 162 tests
 ```
 
@@ -272,22 +269,15 @@ cd medvi/health-report-app && npm test && npm run typecheck && npm run build   #
 
 All patient data is illustrative. Change every password and secret before any real deployment.
 
-## 3-minute demo (new flow)
+## 3-minute demo
 
-1. **http://localhost:3000** (signed out) opens `/triage`. Choose adult, then type "I have ear pain
-   and my ear feels blocked since 3 days". Answer 2–3 tap questions. You get **Tier 2 · ENT**, then
-   the nearest right doctors ranked by specialty, distance and next slot.
-2. Click the booking button (variant A or B) → **Create account** → `/book/confirm`: the masked
-   brief is shown, tick consent → **Confirm**.
-3. Sign in as the booked doctor (e.g. `farah.khan@hospital.com` / `Doctor@123456`, a pilot
-   hospital): accept the request → **triage brief** + **Generate summary**. Five bullets come from
-   the local model.
-4. In Flagsmith, edit `hospital_ranking_weights` (e.g. distance 0.9) and the ranking changes
-   within ~15 s. Turn on `ops_ai_paused`: the triage switches to rule-based guidance, and red
-   flags ("chest pain") still return Tier 3 with 108/112 and the nearest ER.
-5. **Admin → Experiments**: the *Triage booking CTA* tab shows exposures and bookings; the
-   *Flagsmith governance* tab shows local-eval status, the kill switch, live flags and the
-   webhook audit log.
+1. **http://localhost:3000** (signed out) → **Check symptoms on MedVi**. Describe a symptom, answer the
+   tap questions, then **Book Nearest Doctor on OxiCareOS**.
+2. Sign in as `priya.sharma@patient.demo` and request a consultation.
+3. **Priya → Medicines → Check Medicine Safety**: only the medicine names go to MedVi.
+4. **Admin → Settings → Mission Control**: press **Emergency Pause All AI**. MedVi and the OxiCareOS
+   assistant stop using AI within about 30 seconds; medicine checks keep working. Resume afterwards.
+5. Sign in as the doctor: accept the request.
 
 ## Demo flow, report experiment (about 7 minutes)
 

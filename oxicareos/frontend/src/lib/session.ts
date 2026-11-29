@@ -45,7 +45,7 @@ export function homeFor(role: string): string {
  * inside the portal, so it cannot become an open redirect or send a patient to staff screens.
  */
 export function afterSignIn(role: string, next: string | null): string {
-  if (role === "PATIENT" && next && (/^\/portal(\/[A-Za-z0-9/_-]*)?$/.test(next) || next === "/book/confirm")) return next;
+  if (role === "PATIENT" && next && (/^\/portal(\/[A-Za-z0-9/_-]*)?$/.test(next))) return next;
   return homeFor(role);
 }
 

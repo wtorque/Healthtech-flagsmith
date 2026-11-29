@@ -23,12 +23,30 @@ after every major update or task. Newest entry first.
 | AI health assistant | ✅ | **Live via local Ollama (`qwen3.5:4b`)**. Consent, emergency screen before the LLM, guardrails and no identifiers verified end-to-end. Still needs `patient_ai_assistant` ON in Flagsmith to show in the UI |
 | AI doctor summary | ❌ | Flag wired; shows "not connected" |
 | Security baseline | ✅ | Staff-only modules, admin-only register, validation, audit logs |
-| Automated tests | ✅ | Backend 238/238, frontend 15/15, production build 34/34 routes; MedVi 162/162 (2026-11-29) |
+| Automated tests | ✅ | Backend 202/202, frontend 15/15, production build 33/33 routes; MedVi 162/162 (2026-11-29) |
 | Browser walkthrough of UI | 🟡 | Headless-Chrome page loads by Claude per role. No human click-through yet: you do U1 §5 + demo flow |
 | Dashboard, appointments, billing, chat, settings | ✅ | Live API data |
 | Old static pages (doctors, reports) | ❌ | Still sample data, labelled as such; hidden unless `legacy_static_modules` is ON |
 | UI redesign ("Clarity" design system) | 🟡 | **U1 built and reviewed** (tokens, themes, `src/ui`, adaptive shell). Waiting on your test run. U2–U5 not started. |
 | Theme (System / Light / Dark) | 🟡 | Built; needs your test run |
+
+---
+
+## 2026-11-29 — One Flagsmith project for both apps (not committed)
+
+- ✅ OxiCareOS moved to MedVi's Flagsmith project (#56102, Development). Existing 6 flags unchanged; 13 created; 19 total.
+- ✅ Verified: a change from Mission Control reached the patient app (2-8 s) and MedVi (0-4 s); test flags restored.
+- 🟡 The `pilot_hospitals` segment is not in this project, so `doctor_ai_summary` stays off.
+- 🟡 README still names the earlier setup in places; old project #56953 is no longer used.
+
+---
+
+## 2026-11-29 — OxiCareOS symptom chat removed (not committed)
+
+- ✅ The symptom chat lives only in **MedVi**. `/triage` is now a front door: MedVi symptom guide link, emergency numbers, booking.
+- ✅ Removed the public chat API, the guest booking-summary page and their tests. Booking backend and past triage briefs are kept.
+- 🟡 Now unused: `triage_handoff_cta_experiment`, `triage_ai_config`, `hospital_ranking_weights`, doctor-match and CTA endpoints. Not deleted.
+- ✅ Backend 202/202, frontend 15/15, build 33/33 routes.
 
 ---
 

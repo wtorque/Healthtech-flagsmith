@@ -116,7 +116,10 @@ async function main(): Promise<void> {
   const org = orgs[0];
   console.log(`Organisation: ${org.name} (#${org.id})`); // toolkit:allow
   const projects = await list(`/projects/?organisation=${org.id}`);
-  let project = projects.find((p) => p.name === PROJECT_NAME);
+  // FLAGSMITH_PROJECT_ID picks an existing project as it is: it is never renamed.
+  const chosen = process.env.FLAGSMITH_PROJECT_ID;
+  let project = projects.find((p) => (chosen ? String(p.id) === chosen : p.name === PROJECT_NAME));
+  if (chosen && !project) throw new Error(`Project ${chosen} is not visible to this key.`);
   if (!project && projects.length) {
     // Free plan allows one project: reuse the existing one and try to rename it.
     project = projects[0];

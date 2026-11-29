@@ -174,7 +174,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
           take: 10,
           orderBy: { admittedAt: 'desc' },
           select: {
-            id: true, admissionId: true, status: true, admittedAt: true, dischargedAt: true, admissionReason: true,
+            id: true, admissionId: true, roomId: true, status: true, admittedAt: true, dischargedAt: true, admissionReason: true,
             room: { select: { roomNumber: true, type: true, floor: true, wing: true } },
             attendingDoctor: { select: doctorSelect },
             ...(full ? { diagnosis: true, treatmentPlan: true, dischargeNotes: true } : {}),

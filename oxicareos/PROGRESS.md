@@ -23,12 +23,49 @@ after every major update or task. Newest entry first.
 | AI health assistant | ✅ | **Live via local Ollama (`qwen3.5:4b`)**. Consent, emergency screen before the LLM, guardrails and no identifiers verified end-to-end. Still needs `patient_ai_assistant` ON in Flagsmith to show in the UI |
 | AI doctor summary | ❌ | Flag wired; shows "not connected" |
 | Security baseline | ✅ | Staff-only modules, admin-only register, validation, audit logs |
-| Automated tests | ✅ | 69 backend tests passing (21 new for the AI provider, redaction, output policy, red flags); frontend build clean (29 routes) |
-| Browser walkthrough of UI | ❌ | API-level walkthrough done by Claude (patient, doctor, admin, lab). No browser click-through yet: you do U1 §5 + demo flow |
-| Old static pages (dashboard, appointments list, billing, doctors, reports) | ❌ | Unchanged, still sample data |
-| Chat token bug | ❌ | Pre-existing, not fixed |
+| Automated tests | ✅ | Backend 227/227, frontend 13/13, production build 33/33 routes (2026-11-29) |
+| Browser walkthrough of UI | 🟡 | Headless-Chrome page loads by Claude per role. No human click-through yet: you do U1 §5 + demo flow |
+| Dashboard, appointments, billing, chat, settings | ✅ | Live API data |
+| Old static pages (doctors, reports) | ❌ | Still sample data, labelled as such; hidden unless `legacy_static_modules` is ON |
 | UI redesign ("Clarity" design system) | 🟡 | **U1 built and reviewed** (tokens, themes, `src/ui`, adaptive shell). Waiting on your test run. U2–U5 not started. |
 | Theme (System / Light / Dark) | 🟡 | Built; needs your test run |
+
+---
+
+## 2026-11-29 — Remaining pages live, multi-bed rooms, review fixes
+
+**Added**
+- ✅ Live **dashboard, appointments** (day view, status changes, cancel with reason), **new appointment, billing** (create bill, record payment), **staff chat** and **settings** (change password).
+- ✅ **Multi-bed rooms:** up to `capacity` patients; admit, transfer and discharge per patient; row locks stop double allotment.
+- ✅ **Lab:** amend reported results with a mandatory reason (audited, clears the doctor review, patient notified).
+- ✅ **Doctor:** can choose a different time when accepting a request; overlapping and past times are refused.
+- ✅ **Pharmacy:** no double stock deduction; a Ready order can be rejected.
+- ✅ **Session:** an expired or revoked token returns the user to sign-in.
+
+**Fixed**
+- ✅ Patient registration failed on every submit (`currentMedications` sent as a list); blood group no longer defaults to O+.
+- ✅ Discharge from the patient record always failed (room id missing from the API response).
+- ✅ Chat showed the oldest 50 messages, listed patient accounts, and kept a draft when switching recipient.
+
+**Access tightened (please confirm)**
+- Lab queue: admin, lab technician and nurse only (receptionist, doctor, pharmacist lost the page). Doctors still order tests and read results in their workspace.
+- Bed board diagnosis: nursing only.
+- Dashboard appointment feed: clinical and desk roles; a doctor sees only their own. Revenue hidden from doctors.
+
+**Verified (by Claude):** backend 227/227, frontend 13/13, typechecks, both builds, headless-Chrome page loads as admin, receptionist, nurse and doctor with 0 console errors and 0 failed requests. Forms in the new pages were opened, not submitted, in the browser.
+
+**Reviews:** one code review (10 findings, fixed) and one security review (8 findings). The fixes made for those findings were not sent back for a second review round.
+
+**Not done**
+- ❌ Old lab values are not retained on amendment (only a keyed fingerprint). Needs a history table.
+- ❌ Login token stays in `localStorage`; no Content-Security-Policy.
+- ❌ Follow-up booking does not check for an overlapping slot.
+- ❌ `npm audit` backend advisories (zod 4, uuid majors).
+
+**👤 Waiting on you**
+1. Confirm the access changes above.
+2. Decide: lab result history table; HttpOnly cookie + CSP.
+3. Browser click-through of billing, appointments, rooms and lab amend.
 
 ---
 

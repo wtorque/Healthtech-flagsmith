@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { createHmac } from 'crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { authenticate, authorize, AuthRequest, requireStaff } from '../middleware/auth.middleware';
@@ -11,19 +12,38 @@ router.use(authenticate);
 // Staff-only module. Patient accounts use the scoped /me routes.
 router.use(requireStaff);
 
-// GET /api/v1/lab?status=
-router.get('/', async (req: AuthRequest, res: Response) => {
+const LAB_STATUSES = ['ORDERED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'CANCELLED'];
+/** Roles that see result values in the lab queue. Doctors read results through /clinical (consent-checked). */
+const RESULT_ROLES = ['ADMIN', 'LAB_TECH'];
+const MAX_PAGE_SIZE = 200;
+
+/** Positive integer from a query value, clamped to [min, max]; falls back on garbage. */
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'string' ? Number.parseInt(value, 10) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+// GET /api/v1/lab?status=&page=&limit=
+// Lab desk, plus nursing for sample status. Doctors read results through /clinical.
+router.get('/', authorize('ADMIN', 'LAB_TECH', 'NURSE'), async (req: AuthRequest, res: Response) => {
   try {
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const status = typeof req.query.status === 'string' && LAB_STATUSES.includes(req.query.status) ? req.query.status : undefined;
+    const limit = clampInt(req.query.limit, MAX_PAGE_SIZE, 1, MAX_PAGE_SIZE);
+    const page = clampInt(req.query.page, 1, 1, 10_000);
     const labTests = await prisma.labTest.findMany({
       where: status ? { status } : undefined,
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      skip: (page - 1) * limit,
+      take: limit,
       include: {
         patient: { select: { firstName: true, lastName: true, patientId: true } },
       },
     });
-    res.json({ success: true, data: labTests });
+    const showResults = RESULT_ROLES.includes(req.user!.role);
+    res.json({
+      success: true,
+      data: showResults ? labTests : labTests.map((t) => ({ ...t, results: null, remarks: null, normalRange: null, unit: null, reviewNote: null, reportUrl: null })),
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch lab tests' });
   }
@@ -121,10 +141,16 @@ router.patch('/:id/status', authorize('ADMIN', 'LAB_TECH'), async (req: AuthRequ
       res.status(409).json({ success: false, message: `Cannot move a ${test.status} test to ${status}` });
       return;
     }
-    const updated = await prisma.labTest.update({
-      where: { id: test.id },
+    // Conditional on the status we checked: a cancel must not overwrite results saved meanwhile.
+    const r = await prisma.labTest.updateMany({
+      where: { id: test.id, status: test.status },
       data: { status, ...(status === 'SAMPLE_COLLECTED' && { collectedAt: new Date() }) },
     });
+    if (!r.count) {
+      res.status(409).json({ success: false, message: 'This test was updated by someone else. Reload and try again.' });
+      return;
+    }
+    const updated = await prisma.labTest.findUniqueOrThrow({ where: { id: test.id } });
     await audit(req, 'UPDATE_TEST_STATUS', 'LabTest', test.id, { status });
     res.json({ success: true, message: 'Status updated', data: updated });
   } catch (error) {
@@ -141,12 +167,23 @@ const resultsSchema = z.object({
   normalRange: z.string().max(200).optional(),
   unit: z.string().max(40).optional(),
   remarks: z.string().max(2000).optional(),
+  /** Required when changing results that were already reported (status COMPLETED). */
+  amendReason: z.string().trim().min(5).max(300).optional(),
+  /** The `completedAt` the amender was looking at; a newer amendment makes the request stale. */
+  expectedCompletedAt: z.string().datetime().optional(),
 });
 
-// PATCH /api/v1/lab/:id/results — enter results; makes the report available to the patient
+/**
+ * Keyed fingerprint of the reported values: lets an investigator check a claimed original against the
+ * audit log. Keyed because results are short and guessable. It cannot recover the old values.
+ */
+const fingerprint = (values: (string | null)[]) =>
+  createHmac('sha256', `lab-amend:${process.env.JWT_SECRET}`).update(JSON.stringify(values)).digest('hex').slice(0, 32);
+
+// PATCH /api/v1/lab/:id/results — enter results (or amend reported ones); makes the report available to the patient
 router.patch('/:id/results', authorize('ADMIN', 'LAB_TECH'), async (req: AuthRequest, res: Response) => {
   try {
-    const body = resultsSchema.parse(req.body);
+    const { amendReason, expectedCompletedAt, ...body } = resultsSchema.parse(req.body);
     const existing = await prisma.labTest.findUnique({
       where: { id: String(req.params.id) },
       include: { patient: { select: { userId: true } } },
@@ -155,19 +192,58 @@ router.patch('/:id/results', authorize('ADMIN', 'LAB_TECH'), async (req: AuthReq
       res.status(404).json({ success: false, message: 'Lab test not found' });
       return;
     }
-    if (existing.status === 'CANCELLED') {
-      res.status(409).json({ success: false, message: 'Cannot enter results for a cancelled test' });
+    const amending = existing.status === 'COMPLETED';
+    if (!amending && existing.status !== 'SAMPLE_COLLECTED' && existing.status !== 'PROCESSING') {
+      res.status(409).json({ success: false, message: `Cannot enter results for a test that is ${existing.status.toLowerCase().replace(/_/g, ' ')}` });
       return;
     }
-    const test = await prisma.labTest.update({
-      where: { id: existing.id },
-      data: { ...body, status: 'COMPLETED', completedAt: new Date(), collectedAt: existing.collectedAt ?? new Date() },
-    });
-    await audit(req, 'ENTER_RESULTS', 'LabTest', test.id);
-    if (existing.patient.userId) {
-      await createNotification(existing.patient.userId, 'REPORT_READY', 'Report available', `Your ${test.testName} report is ready.`, '/portal/reports');
+    if (amending && !amendReason) {
+      res.status(400).json({ success: false, message: 'These results were already reported. Give a reason (5-300 characters) to amend them.' });
+      return;
     }
-    res.json({ success: true, message: 'Results updated', data: test });
+    if (amending && expectedCompletedAt && existing.completedAt?.toISOString() !== expectedCompletedAt) {
+      res.status(409).json({ success: false, message: 'This report was amended by someone else. Reload and try again.' });
+      return;
+    }
+    const now = new Date();
+    // Conditional on the status we checked, so a concurrent update or cancel cannot be overwritten.
+    const r = await prisma.labTest.updateMany({
+      where: { id: existing.id, status: existing.status, completedAt: existing.completedAt, reviewedAt: existing.reviewedAt },
+      data: {
+        ...body,
+        status: 'COMPLETED',
+        completedAt: now,
+        collectedAt: existing.collectedAt ?? now,
+        // An amended report needs a fresh doctor review.
+        ...(amending && { reviewedAt: null, reviewedById: null, reviewNote: null }),
+      },
+    });
+    if (!r.count) {
+      res.status(409).json({ success: false, message: 'This test was updated by someone else. Reload and try again.' });
+      return;
+    }
+    const test = await prisma.labTest.findUniqueOrThrow({ where: { id: existing.id } });
+    if (amending) {
+      await audit(req, 'AMEND_LAB_RESULTS', 'LabTest', test.id, {
+        reason: amendReason ?? null,
+        previousValuesHmac: fingerprint([existing.results, existing.normalRange, existing.unit, existing.remarks]),
+        previousResultsLength: existing.results?.length ?? 0,
+        previousCompletedAt: existing.completedAt?.toISOString() ?? null,
+        wasReviewed: Boolean(existing.reviewedAt),
+      });
+    } else {
+      await audit(req, 'ENTER_RESULTS', 'LabTest', test.id);
+    }
+    if (existing.patient.userId) {
+      await createNotification(
+        existing.patient.userId,
+        'REPORT_READY',
+        amending ? 'Report updated' : 'Report available',
+        amending ? `Your ${test.testName} report was updated.` : `Your ${test.testName} report is ready.`,
+        '/portal/reports',
+      );
+    }
+    res.json({ success: true, message: amending ? 'Results amended' : 'Results updated', data: test });
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });

@@ -1,40 +1,31 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import {
-  MessageSquare,
-  Send,
-  Search,
-  User,
-  Plus,
-  CheckCheck,
-  Paperclip,
-  Clock,
-  Users,
-  Shield,
-  Circle,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, MessageSquare, Plus, Search, Send } from "lucide-react";
+import { chatApi } from "@/lib/api";
+import { getSessionUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import { Button, Card, Sheet } from "@/ui";
+import { PageHeader, Skeleton } from "@/components/ui";
+import { ErrorCard } from "@/components/portal/common";
+
+// Internal staff messaging. Messages are stored by the hospital API and visible to the
+// conversation's participants; this page makes no claim about end-to-end encryption.
 
 interface ChatUser {
   id: string;
   email: string;
   role: string;
-  profile?: {
-    firstName: string;
-    lastName: string;
-    avatar?: string;
-  };
+  profile?: { firstName: string; lastName: string; avatar?: string | null } | null;
 }
 
 interface Conversation {
   id: string;
   type: string;
-  title?: string;
-  lastMessage?: string;
-  lastMessageAt?: string;
-  participants: Array<{
-    user: ChatUser;
-  }>;
+  title?: string | null;
+  lastMessage?: string | null;
+  lastMessageAt?: string | null;
+  participants: Array<{ user: ChatUser }>;
 }
 
 interface ChatMessage {
@@ -47,537 +38,424 @@ interface ChatMessage {
   sender?: ChatUser;
 }
 
+const REFRESH_MS = 15_000;
+const errText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+const userName = (u?: ChatUser | null) =>
+  u?.profile ? `${u.profile.firstName} ${u.profile.lastName}`.trim() : (u?.email ?? "Unknown user");
+const roleLabel = (role: string) => role.replace(/_/g, " ").toLowerCase();
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function Avatar({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-tint font-bold text-accent-fg", className)}
+    >
+      {name.charAt(0).toUpperCase() || "?"}
+    </span>
+  );
+}
+
 export default function ChatPage() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConv, setActiveConv] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputText, setInputText] = useState("");
-  const [availableUsers, setAvailableUsers] = useState<ChatUser[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
-
-  const getHeaders = () => {
-    const token = typeof window !== "undefined" ? localStorage.getItem("token") || "" : "";
-    return {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    };
-  };
+  const [meId, setMeId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<Conversation[] | null>(null);
+  const [convError, setConvError] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [msgError, setMsgError] = useState("");
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const activeRef = useRef<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetchConversations();
-    fetchUsers();
+    setMeId(getSessionUser()?.id ?? null); // eslint-disable-line react-hooks/set-state-in-effect -- session lives in localStorage
+  }, []);
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const res = await chatApi.conversations();
+      setConversations((res.data as Conversation[]) ?? []);
+      setConvError("");
+    } catch (e) {
+      setConvError(errText(e, "Could not load conversations."));
+    }
+  }, []);
+
+  const loadMessages = useCallback(async (conversationId: string) => {
+    try {
+      const res = await chatApi.messages(conversationId);
+      // Ignore a response for a conversation the user has already left.
+      if (activeRef.current !== conversationId) return;
+      setMessages((res.data as ChatMessage[]) ?? []);
+      setMsgError("");
+      void chatApi.markRead(conversationId).catch(() => {});
+    } catch (e) {
+      if (activeRef.current === conversationId) setMsgError(errText(e, "Could not load messages."));
+    }
   }, []);
 
   useEffect(() => {
-    if (activeConv) {
-      fetchMessages(activeConv.id);
-    }
-  }, [activeConv]);
+    void loadConversations(); // eslint-disable-line react-hooks/set-state-in-effect -- initial load
+  }, [loadConversations]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    activeRef.current = activeId;
+    if (!activeId) return;
+    setMessages(null); // eslint-disable-line react-hooks/set-state-in-effect -- reset thread when switching
+    setMsgError("");
+    setSendError("");
+    setDraft(""); // never carry an unsent message over to another recipient
+    void loadMessages(activeId);
+  }, [activeId, loadMessages]);
+
+  // Light polling keeps threads current without a socket connection; paused in background tabs.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void loadConversations();
+      if (activeRef.current) void loadMessages(activeRef.current);
+    }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [loadConversations, loadMessages]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
 
-  const fetchConversations = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/chat/conversations`, { headers: getHeaders() });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setConversations(data.data);
-        if (data.data.length > 0 && !activeConv) {
-          setActiveConv(data.data[0]);
-        }
-      }
-    } catch (err) {
-      console.error("Failed to fetch conversations", err);
-    }
-  };
+  const partnerName = useCallback(
+    (conv: Conversation) => {
+      if (conv.title) return conv.title;
+      const others = conv.participants.filter((p) => p.user && p.user.id !== meId);
+      if (others.length === 0) return "Just you";
+      return others.map((p) => userName(p.user)).join(", ");
+    },
+    [meId],
+  );
 
-  const fetchUsers = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/chat/users`, { headers: getHeaders() });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setAvailableUsers(data.data);
-      }
-    } catch (err) {
-      console.error("Failed to fetch chat users", err);
-    }
-  };
+  const visibleConversations = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!conversations || !q) return conversations ?? [];
+    return conversations.filter((c) => {
+      const haystack = [partnerName(c), c.lastMessage ?? "", ...c.participants.map((p) => p.user?.email ?? "")].join(" ").toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [conversations, filter, partnerName]);
 
-  const fetchMessages = async (convId: string) => {
-    try {
-      setLoading(true);
-      const res = await fetch(`${API_BASE}/chat/conversations/${convId}/messages`, { headers: getHeaders() });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setMessages(data.data);
-      }
-    } catch (err) {
-      console.error("Failed to fetch messages", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const active = conversations?.find((c) => c.id === activeId) ?? null;
 
-  const handleSendMessage = async (e: React.FormEvent) => {
+  const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim() || !activeConv) return;
-
-    const content = inputText;
-    setInputText("");
-
+    const content = draft.trim();
+    if (!content || !activeId || sending) return;
+    setSending(true);
+    setSendError("");
     try {
-      const res = await fetch(`${API_BASE}/chat/conversations/${activeConv.id}/messages`, {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ content, messageType: "TEXT" }),
-      });
-
-      const data = await res.json();
-      if (data.success && data.data) {
-        setMessages((prev) => [...prev, data.data]);
-        fetchConversations();
-      }
+      const res = await chatApi.send(activeId, content);
+      setDraft("");
+      if (activeRef.current === activeId) setMessages((prev) => [...(prev ?? []), res.data as ChatMessage]);
+      void loadConversations();
     } catch (err) {
-      console.error("Failed to send message", err);
+      setSendError(errText(err, "Message not sent. Try again."));
+    } finally {
+      setSending(false);
     }
   };
 
-  const startDirectChat = async (recipientId: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/chat/conversations`, {
-        method: "POST",
-        headers: getHeaders(),
-        body: JSON.stringify({ recipientId, type: "DIRECT" }),
-      });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setActiveConv(data.data);
-        setShowNewChatModal(false);
-        fetchConversations();
-      }
-    } catch (err) {
-      console.error("Failed to start chat", err);
-    }
+  const onStarted = (conv: Conversation) => {
+    setPickerOpen(false);
+    setConversations((prev) => (prev?.some((c) => c.id === conv.id) ? prev : [conv, ...(prev ?? [])]));
+    setActiveId(conv.id);
+    void loadConversations();
   };
-
-  const getPartnerName = (conv: Conversation) => {
-    if (conv.title) return conv.title;
-    const partner = conv.participants.find((p) => p.user);
-    if (partner?.user.profile) {
-      return `${partner.user.profile.firstName} ${partner.user.profile.lastName}`;
-    }
-    return partner?.user.email || "Conversation";
-  };
-
-  const filteredUsers = availableUsers.filter((u) => {
-    const name = `${u.profile?.firstName || ""} ${u.profile?.lastName || ""} ${u.email}`.toLowerCase();
-    return name.includes(searchQuery.toLowerCase());
-  });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 120px)", gap: "16px" }}>
-      {/* Top Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-        <div>
-          <h1 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.02em" }}>Messages & Internal Chat</h1>
-          <p style={{ fontSize: "14px", color: "var(--text-tertiary)" }}>
-            Real-time secure communication between doctors, nurses, and hospital staff
-          </p>
-        </div>
-        <button
-          onClick={() => setShowNewChatModal(true)}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            background: "linear-gradient(135deg, #2563EB 0%, #0D9488 100%)",
-            color: "#fff",
-            border: "none",
-            borderRadius: "10px",
-            padding: "10px 16px",
-            fontSize: "14px",
-            fontWeight: 600,
-            cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(37,99,235,0.25)",
-          }}
-        >
-          <Plus size={18} /> New Message
-        </button>
-      </div>
+    <div className="animate-fadeIn grid gap-4">
+      <PageHeader
+        title="Messages"
+        subtitle="Internal messages between hospital staff."
+        actions={
+          <Button size="sm" onClick={() => setPickerOpen(true)}>
+            <Plus size={16} aria-hidden /> New message
+          </Button>
+        }
+      />
 
-      {/* Main Chat Layout Container */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(280px, 340px) 1fr",
-          flex: 1,
-          background: "var(--card-bg, #111)",
-          border: "1px solid var(--border-subtle, #222)",
-          borderRadius: "16px",
-          overflow: "hidden",
-        }}
-        className="chat-container-responsive"
-      >
-        {/* Sidebar Conversations List */}
-        <div
-          style={{
-            borderRight: "1px solid var(--border-subtle, #222)",
-            display: "flex",
-            flexDirection: "column",
-            background: "rgba(255,255,255,0.01)",
-          }}
-        >
-          {/* Search Bar */}
-          <div style={{ padding: "16px", borderBottom: "1px solid var(--border-subtle, #222)" }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                background: "rgba(255,255,255,0.05)",
-                borderRadius: "10px",
-                padding: "8px 12px",
-                border: "1px solid var(--border-subtle, #333)",
-              }}
-            >
-              <Search size={16} style={{ color: "var(--text-tertiary)" }} />
+      {convError && !conversations && <ErrorCard message={convError} onRetry={loadConversations} />}
+
+      <Card padded={false} className="grid min-h-[60dvh] overflow-hidden md:h-[calc(100dvh-220px)] md:grid-cols-[minmax(260px,320px)_1fr]">
+        {/* Conversation list */}
+        <div className={cn("flex min-h-0 flex-col border-sep md:border-r-[0.5px]", activeId && "hidden md:flex")}>
+          <div className="border-b-[0.5px] border-sep p-3">
+            <label htmlFor="chat-filter" className="sr-only">Search conversations</label>
+            <div className="flex items-center gap-2 rounded-sm bg-surface-2 px-3">
+              <Search size={16} className="shrink-0 text-fg-3" aria-hidden />
               <input
-                type="text"
-                placeholder="Search conversations..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  outline: "none",
-                  color: "var(--text-primary)",
-                  fontSize: "14px",
-                  width: "100%",
-                }}
+                id="chat-filter"
+                type="search"
+                placeholder="Search conversations"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                className="min-h-[40px] w-full bg-transparent text-callout text-fg outline-none placeholder:text-fg-3"
               />
             </div>
           </div>
-
-          {/* Conversations */}
-          <div style={{ flex: 1, overflowY: "auto" }}>
-            {conversations.length === 0 ? (
-              <div style={{ padding: "32px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: "14px" }}>
-                <MessageSquare size={32} style={{ margin: "0 auto 12px", opacity: 0.4 }} />
-                No active conversations yet. Start a new message!
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {!conversations ? (
+              convError ? (
+                <p className="p-4 text-footnote text-fg-3">Conversations unavailable.</p>
+              ) : (
+                <div className="grid gap-2 p-3" aria-busy="true" aria-label="Loading conversations">
+                  <Skeleton height={56} />
+                  <Skeleton height={56} />
+                  <Skeleton height={56} />
+                </div>
+              )
+            ) : conversations.length === 0 ? (
+              <div className="p-6 text-center text-footnote text-fg-3">
+                <MessageSquare size={28} className="mx-auto mb-2 opacity-50" aria-hidden />
+                No conversations yet. Use “New message” to start one.
               </div>
+            ) : visibleConversations.length === 0 ? (
+              <p className="p-4 text-footnote text-fg-3">No conversations match “{filter}”.</p>
             ) : (
-              conversations.map((conv) => {
-                const isSelected = activeConv?.id === conv.id;
-                const title = getPartnerName(conv);
-
-                return (
-                  <div
-                    key={conv.id}
-                    onClick={() => setActiveConv(conv)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "12px",
-                      padding: "14px 16px",
-                      cursor: "pointer",
-                      borderBottom: "1px solid rgba(255,255,255,0.03)",
-                      background: isSelected ? "rgba(37,99,235,0.12)" : "transparent",
-                      borderLeft: isSelected ? "3px solid #2563EB" : "3px solid transparent",
-                      transition: "all 0.15s ease",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: "42px",
-                        height: "42px",
-                        borderRadius: "50%",
-                        background: "linear-gradient(135deg, #1E293B, #334155)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 700,
-                        color: "#38BDF8",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {title.charAt(0).toUpperCase()}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "4px" }}>
-                        <h4 style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {title}
-                        </h4>
-                        {conv.lastMessageAt && (
-                          <span style={{ fontSize: "11px", color: "var(--text-tertiary)", flexShrink: 0 }}>
-                            {new Date(conv.lastMessageAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                          </span>
+              <ul aria-label="Conversations">
+                {visibleConversations.map((conv) => {
+                  const title = partnerName(conv);
+                  const selected = conv.id === activeId;
+                  return (
+                    <li key={conv.id}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveId(conv.id)}
+                        aria-current={selected ? "true" : undefined}
+                        className={cn(
+                          "flex w-full items-center gap-3 border-b-[0.5px] border-sep px-4 py-3 text-left transition-colors duration-[120ms] hover:bg-surface-2",
+                          selected && "bg-accent-tint hover:bg-accent-tint",
                         )}
-                      </div>
-                      <p style={{ fontSize: "12px", color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {conv.lastMessage || "No messages yet"}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })
+                      >
+                        <Avatar name={title} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className={cn("truncate text-callout font-semibold", selected ? "text-accent-fg" : "text-fg")}>{title}</span>
+                            {conv.lastMessageAt && <span className="shrink-0 text-caption text-fg-3">{time(conv.lastMessageAt)}</span>}
+                          </span>
+                          <span className="block truncate text-footnote text-fg-3">{conv.lastMessage || "No messages yet"}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
         </div>
 
-        {/* Main Active Chat Area */}
-        {activeConv ? (
-          <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-            {/* Active Header */}
-            <div
-              style={{
-                padding: "16px 20px",
-                borderBottom: "1px solid var(--border-subtle, #222)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                background: "rgba(255,255,255,0.01)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <div
-                  style={{
-                    width: "38px",
-                    height: "38px",
-                    borderRadius: "50%",
-                    background: "linear-gradient(135deg, #0284C7, #0D9488)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#fff",
-                    fontWeight: 700,
-                  }}
+        {/* Thread */}
+        <div className={cn("min-h-0 flex-col", activeId ? "flex" : "hidden md:flex")}>
+          {active ? (
+            <>
+              <div className="flex items-center gap-3 border-b-[0.5px] border-sep px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveId(null)}
+                  className="flex size-10 items-center justify-center rounded-full text-fg-2 hover:bg-surface-2 md:hidden"
+                  aria-label="Back to conversations"
                 >
-                  {getPartnerName(activeConv).charAt(0).toUpperCase()}
-                </div>
-                <div>
-                  <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0 }}>{getPartnerName(activeConv)}</h3>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#10B981" }}>
-                    <Circle size={8} fill="#10B981" /> Active encrypted chat
-                  </div>
+                  <ArrowLeft size={18} aria-hidden />
+                </button>
+                <Avatar name={partnerName(active)} className="size-9" />
+                <div className="min-w-0">
+                  <h2 className="truncate text-headline font-semibold text-fg">{partnerName(active)}</h2>
+                  <p className="truncate text-caption text-fg-3">
+                    {active.participants
+                      .filter((p) => p.user && p.user.id !== meId)
+                      .map((p) => roleLabel(p.user.role))
+                      .join(", ")}
+                  </p>
                 </div>
               </div>
-            </div>
 
-            {/* Messages Scroll Area */}
-            <div style={{ flex: 1, padding: "20px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "12px" }}>
-              {loading ? (
-                <div style={{ textAlign: "center", color: "var(--text-tertiary)", padding: "40px 0" }}>Loading messages...</div>
-              ) : messages.length === 0 ? (
-                <div style={{ textAlign: "center", color: "var(--text-tertiary)", padding: "60px 0" }}>
-                  <MessageSquare size={40} style={{ margin: "0 auto 12px", opacity: 0.3 }} />
-                  <p>Send a message to start conversation!</p>
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4" aria-live="polite" aria-relevant="additions">
+                {msgError && !messages ? (
+                  <ErrorCard message={msgError} onRetry={() => activeId && void loadMessages(activeId)} />
+                ) : !messages ? (
+                  <div className="grid gap-3" aria-busy="true" aria-label="Loading messages">
+                    <Skeleton height={44} width="60%" />
+                    <Skeleton height={44} width="45%" />
+                  </div>
+                ) : messages.length === 0 ? (
+                  <p className="m-auto text-callout text-fg-3">No messages yet. Say hello.</p>
+                ) : (
+                  messages.map((msg) => {
+                    const mine = msg.senderId === meId;
+                    return (
+                      <div key={msg.id} className={cn("flex max-w-[80%] flex-col", mine ? "items-end self-end" : "items-start self-start")}>
+                        <span className="mb-1 px-1 text-caption text-fg-3">
+                          {mine ? "You" : userName(msg.sender)} · {time(msg.createdAt)}
+                        </span>
+                        <span
+                          className={cn(
+                            "whitespace-pre-wrap break-words rounded-lg px-3.5 py-2.5 text-callout",
+                            mine ? "bg-accent-fill text-on-accent" : "bg-surface-2 text-fg",
+                          )}
+                        >
+                          {msg.content}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={endRef} />
+              </div>
+
+              <form onSubmit={send} className="border-t-[0.5px] border-sep p-3">
+                {sendError && (
+                  <p role="alert" className="mb-2 text-footnote text-critical">
+                    {sendError}
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <label htmlFor="chat-draft" className="sr-only">
+                    Message to {partnerName(active)}
+                  </label>
+                  <input
+                    id="chat-draft"
+                    className="input flex-1"
+                    placeholder="Write a message"
+                    autoComplete="off"
+                    value={draft}
+                    maxLength={4000}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                  <Button type="submit" loading={sending} disabled={!draft.trim()} aria-label="Send message">
+                    <Send size={16} aria-hidden />
+                  </Button>
                 </div>
-              ) : (
-                messages.map((msg) => {
-                  const senderName = msg.sender?.profile
-                    ? `${msg.sender.profile.firstName} ${msg.sender.profile.lastName}`
-                    : msg.sender?.email || "User";
-
-                  return (
-                    <div
-                      key={msg.id}
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        maxWidth: "75%",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: "11px",
-                          color: "var(--text-tertiary)",
-                          marginBottom: "4px",
-                          marginLeft: "4px",
-                        }}
-                      >
-                        {senderName} • {new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      </div>
-                      <div
-                        style={{
-                          background: "rgba(37,99,235,0.2)",
-                          border: "1px solid rgba(37,99,235,0.4)",
-                          color: "var(--text-primary)",
-                          padding: "10px 14px",
-                          borderRadius: "14px",
-                          fontSize: "14px",
-                          lineHeight: "1.4",
-                        }}
-                      >
-                        {msg.content}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-              <div ref={messagesEndRef} />
+              </form>
+            </>
+          ) : (
+            <div className="m-auto p-8 text-center text-fg-3">
+              <MessageSquare size={40} className="mx-auto mb-3 opacity-40" aria-hidden />
+              <p className="text-callout">Select a conversation, or start a new message.</p>
             </div>
+          )}
+        </div>
+      </Card>
 
-            {/* Input Bar */}
-            <form
-              onSubmit={handleSendMessage}
-              style={{
-                padding: "16px 20px",
-                borderTop: "1px solid var(--border-subtle, #222)",
-                display: "flex",
-                alignItems: "center",
-                gap: "12px",
-                background: "rgba(0,0,0,0.2)",
-              }}
-            >
-              <input
-                type="text"
-                placeholder="Type your medical note or message..."
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                style={{
-                  flex: 1,
-                  background: "rgba(255,255,255,0.05)",
-                  border: "1px solid var(--border-subtle, #333)",
-                  borderRadius: "10px",
-                  padding: "12px 16px",
-                  color: "var(--text-primary)",
-                  fontSize: "14px",
-                  outline: "none",
-                }}
-              />
-              <button
-                type="submit"
-                disabled={!inputText.trim()}
-                style={{
-                  background: inputText.trim() ? "linear-gradient(135deg, #2563EB 0%, #0D9488 100%)" : "rgba(255,255,255,0.1)",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "10px",
-                  padding: "12px 18px",
-                  cursor: inputText.trim() ? "pointer" : "not-allowed",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "all 0.2s ease",
-                }}
-              >
-                <Send size={18} />
-              </button>
-            </form>
-          </div>
+      <NewMessageSheet open={pickerOpen} onOpenChange={setPickerOpen} onStarted={onStarted} />
+    </div>
+  );
+}
+
+function NewMessageSheet({
+  open,
+  onOpenChange,
+  onStarted,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onStarted: (conv: Conversation) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [users, setUsers] = useState<ChatUser[] | null>(null);
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      chatApi
+        .users(query.trim() || undefined)
+        .then((res) => {
+          if (stale) return;
+          setUsers((res.data as ChatUser[]) ?? []);
+          setError("");
+        })
+        .catch((e) => {
+          if (!stale) setError(errText(e, "Could not load staff."));
+        });
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [open, query]);
+
+  const start = async (u: ChatUser) => {
+    setStarting(u.id);
+    setError("");
+    try {
+      const res = await chatApi.startDirect(u.id);
+      setQuery("");
+      onStarted(res.data as Conversation);
+    } catch (e) {
+      setError(errText(e, "Could not start the conversation."));
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} title="New message" description="Choose a colleague to message." size="sm">
+      <div className="grid gap-3">
+        <div>
+          <label htmlFor="chat-user-search" className="label">
+            Search staff
+          </label>
+          <input
+            id="chat-user-search"
+            type="search"
+            className="input"
+            placeholder="Name or email"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-footnote text-critical">
+            {error}
+          </p>
+        )}
+        {!users ? (
+          error ? null : (
+            <div className="grid gap-2" aria-busy="true" aria-label="Loading staff">
+              <Skeleton height={48} />
+              <Skeleton height={48} />
+            </div>
+          )
+        ) : users.length === 0 ? (
+          <p className="py-4 text-center text-footnote text-fg-3">No staff found.</p>
         ) : (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", color: "var(--text-tertiary)" }}>
-            <MessageSquare size={48} style={{ opacity: 0.3, marginBottom: "16px" }} />
-            <h3>Select a conversation to start messaging</h3>
-          </div>
+          <ul className="grid gap-1" aria-label="Staff">
+            {users.map((u) => (
+              <li key={u.id}>
+                <button
+                  type="button"
+                  onClick={() => void start(u)}
+                  disabled={starting !== null}
+                  aria-busy={starting === u.id || undefined}
+                  className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left transition-colors duration-[120ms] hover:bg-surface-2 disabled:opacity-60"
+                >
+                  <Avatar name={userName(u)} className="size-9" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-callout font-semibold text-fg">{userName(u)}</span>
+                    <span className="block truncate text-footnote text-fg-3">
+                      {roleLabel(u.role)} · {u.email}
+                    </span>
+                  </span>
+                  {starting === u.id && <span className="text-footnote text-fg-3">Opening…</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
-
-      {/* New Message Modal */}
-      {showNewChatModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.7)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "20px",
-          }}
-        >
-          <div
-            style={{
-              background: "var(--card-bg, #18181B)",
-              border: "1px solid var(--border-subtle, #333)",
-              borderRadius: "16px",
-              width: "100%",
-              maxWidth: "460px",
-              padding: "24px",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-              <h3 style={{ fontSize: "18px", fontWeight: 700 }}>New Message</h3>
-              <button onClick={() => setShowNewChatModal(false)} style={{ background: "none", border: "none", color: "#aaa", cursor: "pointer", fontSize: "18px" }}>
-                ✕
-              </button>
-            </div>
-
-            <div style={{ marginBottom: "16px" }}>
-              <input
-                type="text"
-                placeholder="Search staff or doctor by name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  width: "100%",
-                  background: "rgba(255,255,255,0.05)",
-                  border: "1px solid var(--border-subtle, #333)",
-                  borderRadius: "10px",
-                  padding: "10px 14px",
-                  color: "#fff",
-                  fontSize: "14px",
-                  outline: "none",
-                }}
-              />
-            </div>
-
-            <div style={{ maxHeight: "300px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
-              {filteredUsers.length === 0 ? (
-                <div style={{ padding: "20px", textAlign: "center", color: "#888", fontSize: "14px" }}>No users found</div>
-              ) : (
-                filteredUsers.map((u) => (
-                  <div
-                    key={u.id}
-                    onClick={() => startDirectChat(u.id)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "12px",
-                      padding: "10px 14px",
-                      borderRadius: "10px",
-                      cursor: "pointer",
-                      background: "rgba(255,255,255,0.03)",
-                      transition: "background 0.15s ease",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: "36px",
-                        height: "36px",
-                        borderRadius: "50%",
-                        background: "#2563EB",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 700,
-                        color: "#fff",
-                      }}
-                    >
-                      {u.profile?.firstName?.charAt(0) || u.email.charAt(0).toUpperCase()}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "14px", fontWeight: 600 }}>
-                        {u.profile ? `${u.profile.firstName} ${u.profile.lastName}` : u.email}
-                      </div>
-                      <div style={{ fontSize: "12px", color: "#888" }}>{u.role}</div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </Sheet>
   );
 }

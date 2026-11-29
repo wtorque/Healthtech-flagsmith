@@ -30,14 +30,36 @@ interface DoctorRequest extends AuthRequest {
 }
 
 router.use(authenticate, authorize('DOCTOR'), async (req: DoctorRequest, res: Response, next: NextFunction) => {
-  const doctor = await prisma.doctor.findUnique({ where: { userId: req.user!.id } });
-  if (!doctor) {
-    res.status(403).json({ success: false, message: 'No doctor profile is linked to this account' });
-    return;
+  try {
+    const doctor = await prisma.doctor.findUnique({ where: { userId: req.user!.id } });
+    if (!doctor) {
+      res.status(403).json({ success: false, message: 'No doctor profile is linked to this account' });
+      return;
+    }
+    req.doctor = doctor;
+    next();
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load doctor profile' });
   }
-  req.doctor = doctor;
-  next();
 });
+
+/** Hospital day boundaries are in India Standard Time (UTC+05:30, no DST), not server-local time. */
+const IST_OFFSET_MS = 330 * 60_000;
+function istStartOfDay(at = new Date()): Date {
+  const shifted = new Date(at.getTime() + IST_OFFSET_MS);
+  shifted.setUTCHours(0, 0, 0, 0);
+  return new Date(shifted.getTime() - IST_OFFSET_MS);
+}
+
+/** Thrown inside transactions for business-rule failures; message is safe for clients. */
+class ClinicalConflict extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+/** Appointment statuses that hold a slot on the doctor's calendar. */
+const BOOKED_STATUSES = ['SCHEDULED', 'CONFIRMED', 'IN_PROGRESS'];
 
 function validationError(res: Response, error: z.ZodError) {
   res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
@@ -48,8 +70,7 @@ const patientBasic = { select: { id: true, patientId: true, firstName: true, las
 // GET /api/v1/clinical/queue — consultation requests and upcoming appointments
 router.get('/queue', async (req: DoctorRequest, res: Response) => {
   try {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+    const start = istStartOfDay();
     const appointments = await prisma.appointment.findMany({
       where: {
         doctorId: req.doctor!.id,
@@ -126,12 +147,41 @@ router.patch('/appointments/:id/decision', async (req: DoctorRequest, res: Respo
       res.status(404).json({ success: false, message: 'Request not found' });
       return;
     }
-    const updated = await prisma.appointment.update({
-      where: { id: appt.id },
-      data:
-        body.decision === 'ACCEPT'
-          ? { status: 'CONFIRMED', ...(body.scheduledAt && { scheduledAt: body.scheduledAt }) }
-          : { status: 'CANCELLED', cancelReason: body.reason ?? 'Declined by doctor' },
+    const scheduledAt = body.scheduledAt ?? appt.scheduledAt;
+    if (body.decision === 'ACCEPT' && scheduledAt.getTime() < Date.now()) {
+      res.status(400).json({ success: false, message: 'That time has already passed. Choose a future time.' });
+      return;
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      if (body.decision === 'ACCEPT') {
+        // Lock the doctor's row so two accepts for overlapping times cannot both pass the check.
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${req.doctor!.id} FOR UPDATE`;
+        const end = new Date(scheduledAt.getTime() + appt.duration * 60_000);
+        const nearby = await tx.appointment.findMany({
+          where: {
+            doctorId: req.doctor!.id,
+            id: { not: appt.id },
+            status: { in: BOOKED_STATUSES },
+            // Durations are minutes; a one-day look-back covers any appointment that could still be running.
+            scheduledAt: { gte: new Date(scheduledAt.getTime() - 86_400_000), lt: end },
+          },
+          select: { scheduledAt: true, duration: true },
+        });
+        const clash = nearby.find((o) => o.scheduledAt.getTime() + o.duration * 60_000 > scheduledAt.getTime());
+        if (clash) {
+          throw new ClinicalConflict(409, `You already have an appointment at ${clash.scheduledAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}. Choose another time.`);
+        }
+      }
+      // Conditional on REQUESTED: a double-click or a parallel decision matches nothing.
+      const r = await tx.appointment.updateMany({
+        where: { id: appt.id, doctorId: req.doctor!.id, status: 'REQUESTED' },
+        data:
+          body.decision === 'ACCEPT'
+            ? { status: 'CONFIRMED', scheduledAt }
+            : { status: 'CANCELLED', cancelReason: body.reason ?? 'Declined by doctor' },
+      });
+      if (!r.count) throw new ClinicalConflict(409, 'This request was already handled');
+      return tx.appointment.findUniqueOrThrow({ where: { id: appt.id } });
     });
     await audit(req, `CONSULTATION_${body.decision}`, 'Appointment', appt.id);
     if (appt.patient.userId) {
@@ -146,6 +196,10 @@ router.patch('/appointments/:id/decision', async (req: DoctorRequest, res: Respo
     res.json({ success: true, data: updated });
   } catch (error) {
     if (error instanceof z.ZodError) return validationError(res, error);
+    if (error instanceof ClinicalConflict) {
+      res.status(error.status).json({ success: false, message: error.message });
+      return;
+    }
     res.status(500).json({ success: false, message: 'Failed to update request' });
   }
 });
@@ -329,23 +383,47 @@ router.patch('/appointments/:id/consultation', async (req: DoctorRequest, res: R
       res.status(404).json({ success: false, message: 'Appointment not found' });
       return;
     }
+    // Only a new or changed follow-up date books/moves the follow-up visit. Re-saving the same
+    // form (notes edits) must not touch it — and must not revive one that was cancelled.
+    const followUpChanged = !!body.followUpDate && body.followUpDate.getTime() !== appt.followUpDate?.getTime();
+    let at: Date | null = null;
+    if (followUpChanged && body.followUpDate) {
+      at = new Date(body.followUpDate);
+      if (at.getUTCHours() === 0 && at.getUTCMinutes() === 0) at.setUTCHours(4, 30, 0, 0); // date only → 10:00 IST
+      if (at.getTime() < Date.now()) {
+        res.status(400).json({ success: false, message: 'The follow-up date is in the past' });
+        return;
+      }
+    }
     const updated = await prisma.appointment.update({ where: { id: appt.id }, data: body });
     await audit(req, 'UPDATE_CONSULTATION', 'Appointment', appt.id, { status: updated.status });
     // A follow-up date books a real FOLLOW_UP appointment with the same doctor (one per consultation;
     // changing the date moves it instead of creating another).
+    // `followUp` is set only when this request booked or moved one (the UI announces it).
     let followUp = null;
-    if (body.followUpDate) {
-      const at = new Date(body.followUpDate);
-      if (at.getUTCHours() === 0 && at.getUTCMinutes() === 0) at.setUTCHours(4, 30, 0, 0); // date only → 10:00 IST
+    if (at) {
       const marker = `Follow-up for ${appt.appointmentId}`;
-      const existing = await prisma.appointment.findFirst({ where: { patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', notes: { startsWith: marker }, status: { notIn: ['CANCELLED', 'COMPLETED'] } } });
       const data = { scheduledAt: at, symptoms: body.followUpNotes ?? updated.followUpNotes ?? 'Follow-up visit', notes: `${marker}${body.followUpNotes ? ` — ${body.followUpNotes}` : ''}` };
-      followUp = existing
-        ? await prisma.appointment.update({ where: { id: existing.id }, data })
-        : await prisma.appointment.create({ data: { ...data, appointmentId: generateCode('APT'), patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', status: 'SCHEDULED', requestedByPatient: false } });
-      await audit(req, existing ? 'RESCHEDULE_FOLLOW_UP' : 'BOOK_FOLLOW_UP', 'Appointment', followUp.id);
+      const booked = await prisma.$transaction(async (tx) => {
+        // Same doctor-row lock as the accept path: two quick saves cannot book two follow-ups.
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${appt.doctorId} FOR UPDATE`;
+        // Latest follow-up for this consultation, whatever its status.
+        const existing = await tx.appointment.findFirst({
+          where: { patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', notes: { startsWith: marker } },
+          orderBy: { createdAt: 'desc' },
+        });
+        // Move it only while it is still upcoming; a cancelled/completed one stays as it is.
+        const movable = !!existing && ['REQUESTED', 'SCHEDULED', 'CONFIRMED'].includes(existing.status);
+        const row = movable
+          ? await tx.appointment.update({ where: { id: existing!.id }, data })
+          : await tx.appointment.create({ data: { ...data, appointmentId: generateCode('APT'), patientId: appt.patientId, doctorId: appt.doctorId, type: 'FOLLOW_UP', status: 'SCHEDULED', requestedByPatient: false } });
+        return { row, movable };
+      });
+      followUp = booked.row;
+      const movable = booked.movable;
+      await audit(req, movable ? 'RESCHEDULE_FOLLOW_UP' : 'BOOK_FOLLOW_UP', 'Appointment', followUp.id);
       if (appt.patient.userId) {
-        await createNotification(appt.patient.userId, 'FOLLOW_UP', 'Follow-up booked', `Your follow-up visit is booked for ${at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}.`, '/portal/appointments');
+        await createNotification(appt.patient.userId, 'FOLLOW_UP', movable ? 'Follow-up moved' : 'Follow-up booked', `Your follow-up visit is booked for ${at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}.`, '/portal/appointments');
       }
     }
     res.json({ success: true, data: { ...updated, followUp } });
@@ -419,12 +497,16 @@ router.post('/prescriptions', async (req: DoctorRequest, res: Response) => {
 
 // GET /api/v1/clinical/formulary — medicines a doctor can prescribe
 router.get('/formulary', async (_req: DoctorRequest, res: Response) => {
-  const medicines = await prisma.medicine.findMany({
-    where: { isActive: true },
-    select: { id: true, name: true, genericName: true, unit: true, category: true, requiresPrescription: true },
-    orderBy: { name: 'asc' },
-  });
-  res.json({ success: true, data: medicines });
+  try {
+    const medicines = await prisma.medicine.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, genericName: true, unit: true, category: true, requiresPrescription: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ success: true, data: medicines });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load formulary' });
+  }
 });
 
 // PATCH /api/v1/clinical/patients/:patientId/reports/:reportId/review

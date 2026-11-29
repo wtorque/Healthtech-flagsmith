@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, User, Phone, MapPin, Heart, Shield, AlertCircle, CheckCircle } from "lucide-react";
+import { ArrowLeft, User, Phone, Heart, Shield, AlertCircle, CheckCircle } from "lucide-react";
 import Link from "next/link";
-import { patientApi } from "@/lib/api";
+import { firstApiError, patientApi } from "@/lib/api";
+import { localDateInput } from "@/lib/utils";
 
 const BLOOD_GROUPS = ["A_POS", "A_NEG", "B_POS", "B_NEG", "AB_POS", "AB_NEG", "O_POS", "O_NEG"];
 const BLOOD_LABELS: Record<string, string> = {
@@ -21,7 +22,7 @@ export default function NewPatientPage() {
 
   const [form, setForm] = useState({
     firstName: "", lastName: "", email: "", phone: "", gender: "MALE",
-    dateOfBirth: "", bloodGroup: "O_POS", address: "", city: "", state: "",
+    dateOfBirth: "", bloodGroup: "", address: "", city: "", state: "",
     pincode: "", nationality: "Indian", maritalStatus: "SINGLE",
     emergencyName: "", emergencyPhone: "", emergencyRelation: "",
     allergies: "", chronicConditions: "", currentMedications: "",
@@ -44,7 +45,7 @@ export default function NewPatientPage() {
         email: form.email || undefined,
         phone: form.phone, gender: form.gender,
         dateOfBirth: form.dateOfBirth,
-        bloodGroup: form.bloodGroup,
+        bloodGroup: form.bloodGroup || undefined,
         address: form.address, city: form.city, state: form.state,
         pincode: form.pincode, nationality: form.nationality,
         maritalStatus: form.maritalStatus,
@@ -53,18 +54,18 @@ export default function NewPatientPage() {
         emergencyContactRelation: form.emergencyRelation || undefined,
         allergies: form.allergies ? form.allergies.split(",").map(s => s.trim()).filter(Boolean) : [],
         chronicConditions: form.chronicConditions ? form.chronicConditions.split(",").map(s => s.trim()).filter(Boolean) : [],
-        currentMedications: form.currentMedications ? form.currentMedications.split(",").map(s => s.trim()).filter(Boolean) : [],
+        currentMedications: form.currentMedications.trim() || undefined,
         insuranceProvider: form.insuranceProvider || undefined,
         insurancePolicyNumber: form.insurancePolicyNumber || undefined,
         insuranceGroup: form.insuranceGroup || undefined,
       };
-      const res = await patientApi.create(payload) as any;
+      const res = await patientApi.create(payload);
       if (res.success) {
         setSuccess(true);
         setTimeout(() => router.push("/patients"), 2000);
       }
-    } catch (err: any) {
-      setError(err.message || "Failed to register patient. Please try again.");
+    } catch (err) {
+      setError(firstApiError(err, "Failed to register patient. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -152,7 +153,7 @@ export default function NewPatientPage() {
               <div><label style={labelStyle}>Last Name *</label><input style={inputStyle} value={form.lastName} onChange={e => set("lastName", e.target.value)} placeholder="Enter last name" required /></div>
             </div>
             <div style={rowStyle}>
-              <div><label style={labelStyle}>Date of Birth *</label><input type="date" style={inputStyle} value={form.dateOfBirth} onChange={e => set("dateOfBirth", e.target.value)} required /></div>
+              <div><label style={labelStyle}>Date of Birth *</label><input type="date" max={localDateInput()} style={inputStyle} value={form.dateOfBirth} onChange={e => set("dateOfBirth", e.target.value)} required /></div>
               <div><label style={labelStyle}>Gender *</label>
                 <select style={inputStyle} value={form.gender} onChange={e => set("gender", e.target.value)}>
                   {GENDERS.map(g => <option key={g} value={g}>{g.charAt(0) + g.slice(1).toLowerCase()}</option>)}
@@ -162,6 +163,7 @@ export default function NewPatientPage() {
             <div style={rowStyle}>
               <div><label style={labelStyle}>Blood Group</label>
                 <select style={inputStyle} value={form.bloodGroup} onChange={e => set("bloodGroup", e.target.value)}>
+                  <option value="">Unknown / not tested</option>
                   {BLOOD_GROUPS.map(b => <option key={b} value={b}>{BLOOD_LABELS[b]}</option>)}
                 </select>
               </div>
@@ -266,7 +268,7 @@ export default function NewPatientPage() {
                 <div><span style={{ color: "var(--text-tertiary)" }}>Name: </span><strong style={{ color: "var(--text-primary)" }}>{form.firstName} {form.lastName}</strong></div>
                 <div><span style={{ color: "var(--text-tertiary)" }}>DOB: </span><strong style={{ color: "var(--text-primary)" }}>{form.dateOfBirth || "—"}</strong></div>
                 <div><span style={{ color: "var(--text-tertiary)" }}>Phone: </span><strong style={{ color: "var(--text-primary)" }}>{form.phone || "—"}</strong></div>
-                <div><span style={{ color: "var(--text-tertiary)" }}>Blood: </span><strong style={{ color: "var(--text-primary)" }}>{BLOOD_LABELS[form.bloodGroup]}</strong></div>
+                <div><span style={{ color: "var(--text-tertiary)" }}>Blood: </span><strong style={{ color: "var(--text-primary)" }}>{BLOOD_LABELS[form.bloodGroup] ?? "Unknown"}</strong></div>
               </div>
             </div>
 

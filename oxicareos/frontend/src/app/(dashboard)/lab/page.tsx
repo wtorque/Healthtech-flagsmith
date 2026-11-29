@@ -18,6 +18,10 @@ interface LabTest {
   collectionScheduledAt?: string | null;
   completedAt?: string | null;
   price: number;
+  results?: string | null;
+  normalRange?: string | null;
+  unit?: string | null;
+  remarks?: string | null;
   patient: { firstName: string; lastName: string; patientId: string };
 }
 
@@ -30,7 +34,10 @@ const FILTERS = ["ALL", "ORDERED", "SAMPLE_COLLECTED", "PROCESSING", "COMPLETED"
 
 function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [form, setForm] = useState({ results: "", normalRange: "", unit: "", remarks: "" });
+  // A completed test is being amended: start from what was reported and require a reason (audited).
+  const amending = test.status === "COMPLETED";
+  const [form, setForm] = useState({ results: test.results ?? "", normalRange: test.normalRange ?? "", unit: test.unit ?? "", remarks: test.remarks ?? "" });
+  const [amendReason, setAmendReason] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,11 +45,14 @@ function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () 
     try {
       await labApi.updateResults(test.id, {
         results: form.results,
-        normalRange: form.normalRange || undefined,
-        unit: form.unit || undefined,
-        remarks: form.remarks || undefined,
+        // While amending, an emptied field must be cleared on the report, so send "" rather than omit it.
+        normalRange: amending ? form.normalRange : form.normalRange || undefined,
+        unit: amending ? form.unit : form.unit || undefined,
+        remarks: amending ? form.remarks : form.remarks || undefined,
+        amendReason: amending ? amendReason.trim() : undefined,
+        expectedCompletedAt: amending ? (test.completedAt ?? undefined) : undefined,
       });
-      toast("success", "Results saved. The report is now available to the patient.");
+      toast("success", amending ? "Results amended. The patient has been notified." : "Results saved. The report is now available to the patient.");
       onSaved();
     } catch (err) {
       toast("error", err instanceof Error ? err.message : "Could not save results");
@@ -51,7 +61,7 @@ function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () 
     }
   };
   return (
-    <div role="dialog" aria-modal="true" aria-label="Enter results" onClick={onClose} style={{ position: "fixed", inset: 0, background: "var(--bg-overlay)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+    <div role="dialog" aria-modal="true" aria-label={amending ? "Amend results" : "Enter results"} onClick={onClose} style={{ position: "fixed", inset: 0, background: "var(--bg-overlay)", zIndex: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <form className="card animate-scaleIn" onClick={(e) => e.stopPropagation()} onSubmit={save} style={{ width: "100%", maxWidth: 560, padding: 24, display: "grid", gap: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <div>
@@ -69,7 +79,10 @@ function ResultsDialog({ test, onClose, onSaved }: { test: LabTest; onClose: () 
           <div><label className="label" htmlFor="unit">Unit</label><input id="unit" className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></div>
         </div>
         <div><label className="label" htmlFor="remarks">Remarks</label><input id="remarks" className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></div>
-        <div style={{ display: "flex", gap: 8 }}><Button type="submit" loading={busy}>Save & release report</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
+        {amending && (
+          <div><label className="label" htmlFor="amend">Reason for amendment *</label><input id="amend" className="input" required minLength={5} maxLength={300} value={amendReason} onChange={(e) => setAmendReason(e.target.value)} /></div>
+        )}
+        <div style={{ display: "flex", gap: 8 }}><Button type="submit" loading={busy}>{amending ? "Amend report" : "Save & release report"}</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
       </form>
     </div>
   );
@@ -245,6 +258,7 @@ export default function LabPage() {
                         {canProcess && (t.status === "SAMPLE_COLLECTED" || t.status === "PROCESSING") && (
                           <Button size="sm" style={{ marginLeft: 6 }} onClick={() => setEntering(t)}>Enter results</Button>
                         )}
+                        {canProcess && t.status === "COMPLETED" && <Button size="sm" variant="ghost" onClick={() => setEntering(t)}>Amend results</Button>}
                       </td>
                     </tr>
                   );

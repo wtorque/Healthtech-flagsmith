@@ -1,231 +1,121 @@
 "use client";
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Calendar, Clock, User, Stethoscope, CheckCircle, AlertCircle } from "lucide-react";
-import Link from "next/link";
-import { appointmentApi, patientApi, doctorApi } from "@/lib/api";
 
-const APPOINTMENT_TYPES = ["CONSULTATION", "FOLLOW_UP", "EMERGENCY", "ROUTINE_CHECKUP", "SPECIALIST", "PROCEDURE", "LAB_TEST"];
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { appointmentApi, doctorApi, firstApiError, patientApi } from "@/lib/api";
+import { getSessionUser } from "@/lib/session";
+import { localDateInput } from "@/lib/utils";
+import { Button, Card, PageHeader } from "@/components/ui";
+import { useToast } from "@/components/ui/toast";
+
+// Book an appointment. A doctor books only into their own diary (the API enforces this).
+
+interface PatientOption { id: string; patientId: string; firstName: string; lastName: string }
+interface DoctorOption { id: string; specialization: string; user: { id: string; profile: { firstName: string; lastName: string } | null } }
+
+const TYPES = ["CONSULTATION", "FOLLOW_UP", "EMERGENCY", "ROUTINE_CHECKUP", "SPECIALIST", "PROCEDURE", "LAB_TEST", "RADIOLOGY"];
+/** 08:00 to 20:30 in half-hour steps. */
+const SLOTS = Array.from({ length: 26 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 
 export default function NewAppointmentPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(false);
+  const toast = useToast();
+  const [q, setQ] = useState("");
+  const [patients, setPatients] = useState<PatientOption[]>([]);
+  const [doctors, setDoctors] = useState<DoctorOption[]>([]);
+  const [isDoctor, setIsDoctor] = useState(false);
+  const [form, setForm] = useState({ patientId: "", doctorId: "", date: "", time: "", type: "CONSULTATION", symptoms: "" });
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-
-  const [patients, setPatients] = useState<any[]>([]);
-  const [doctors, setDoctors] = useState<any[]>([]);
-  const [patientSearch, setPatientSearch] = useState("");
-  const [doctorSearch, setDoctorSearch] = useState("");
-  const [fetchingPatients, setFetchingPatients] = useState(false);
-  const [fetchingDoctors, setFetchingDoctors] = useState(false);
-
-  const [form, setForm] = useState({
-    patientId: "", doctorId: "", date: "", time: "",
-    type: "CONSULTATION", notes: "", priority: "NORMAL",
-  });
-
-  const set = (key: string, val: string) => setForm(f => ({ ...f, [key]: val }));
+  const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
   useEffect(() => {
-    const t = setTimeout(async () => {
-      try {
-        setFetchingPatients(true);
-        const res = await patientApi.list({ search: patientSearch, limit: 20 }) as any;
-        if (res.success) setPatients(res.data || []);
-      } catch { setPatients([]); } finally { setFetchingPatients(false); }
-    }, 300);
-    return () => clearTimeout(t);
-  }, [patientSearch]);
+    const me = getSessionUser();
+    doctorApi
+      .list()
+      .then((r) => {
+        const all = r.data as DoctorOption[];
+        if (me?.role !== "DOCTOR") return setDoctors(all);
+        const own = all.filter((d) => d.user.id === me.id);
+        setIsDoctor(true);
+        setDoctors(own);
+        if (own[0]) setForm((f) => ({ ...f, doctorId: own[0].id }));
+      })
+      .catch((e) => setError(firstApiError(e, "Could not load doctors.")));
+  }, []);
 
   useEffect(() => {
-    const t = setTimeout(async () => {
-      try {
-        setFetchingDoctors(true);
-        const res = await doctorApi.list({ search: doctorSearch }) as any;
-        if (res.success) setDoctors(res.data || []);
-      } catch { setDoctors([]); } finally { setFetchingDoctors(false); }
-    }, 300);
+    const t = setTimeout(() => {
+      patientApi.list({ search: q || undefined, limit: 50 }).then((r) => setPatients(r.data as PatientOption[])).catch(() => setPatients([]));
+    }, 250);
     return () => clearTimeout(t);
-  }, [doctorSearch]);
+  }, [q]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.patientId || !form.doctorId || !form.date || !form.time) {
-      setError("Please select patient, doctor, date, and time.");
-      return;
-    }
+    const at = new Date(`${form.date}T${form.time}:00`);
+    if (at.getTime() < Date.now()) return setError("That time has already passed. Choose a future time.");
+    setBusy(true);
+    setError("");
     try {
-      setLoading(true);
-      setError("");
-      const scheduledAt = new Date(`${form.date}T${form.time}:00`).toISOString();
-      const res = await appointmentApi.create({
+      await appointmentApi.create({
         patientId: form.patientId,
         doctorId: form.doctorId,
-        scheduledAt,
+        scheduledAt: at.toISOString(),
         type: form.type,
-        notes: form.notes || undefined,
-        priority: form.priority,
-      }) as any;
-      if (res.success) {
-        setSuccess(true);
-        setTimeout(() => router.push("/appointments"), 2000);
-      }
-    } catch (err: any) {
-      setError(err.message || "Failed to create appointment.");
-    } finally {
-      setLoading(false);
+        symptoms: form.symptoms.trim() || undefined,
+      });
+      toast("success", "Appointment booked");
+      router.push("/appointments");
+    } catch (err) {
+      setError(firstApiError(err, "Could not book the appointment."));
+      setBusy(false);
     }
   };
 
-  if (success) {
-    return (
-      <div className="animate-fadeIn" style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "60vh", flexDirection: "column", gap: "16px" }}>
-        <div style={{ width: "64px", height: "64px", borderRadius: "50%", background: "#DCFCE7", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <CheckCircle size={32} color="#16A34A" />
-        </div>
-        <h2 style={{ fontSize: "22px", fontWeight: "800", color: "var(--text-primary)", fontFamily: "var(--font-manrope)" }}>Appointment Booked!</h2>
-        <p style={{ color: "var(--text-secondary)", fontSize: "14px" }}>Redirecting to appointments...</p>
-      </div>
-    );
-  }
-
-  const inputStyle: React.CSSProperties = {
-    width: "100%", padding: "10px 12px", borderRadius: "8px",
-    border: "1.5px solid var(--border)", background: "var(--bg-secondary)",
-    color: "var(--text-primary)", fontSize: "14px", outline: "none", boxSizing: "border-box",
-  };
-  const labelStyle: React.CSSProperties = {
-    fontSize: "12px", fontWeight: "600", color: "var(--text-secondary)",
-    marginBottom: "6px", display: "block", textTransform: "uppercase", letterSpacing: "0.04em",
-  };
-
-  const selectedPatient = patients.find(p => p.id === form.patientId);
-  const selectedDoctor = doctors.find(d => d.id === form.doctorId);
-
-  // Generate time slots
-  const timeSlots = Array.from({ length: 24 }, (_, h) =>
-    [":00", ":30"].map(m => `${String(h).padStart(2, "0")}${m}`)
-  ).flat();
-
   return (
-    <div className="animate-fadeIn" style={{ maxWidth: "720px", margin: "0 auto" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "16px", marginBottom: "28px" }}>
-        <Link href="/appointments" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px", borderRadius: "8px", border: "1.5px solid var(--border)", background: "var(--bg-secondary)", color: "var(--text-secondary)", textDecoration: "none" }}>
-          <ArrowLeft size={16} />
-        </Link>
-        <div>
-          <h1 style={{ fontSize: "22px", fontWeight: "800", color: "var(--text-primary)", fontFamily: "var(--font-manrope)", margin: 0 }}>New Appointment</h1>
-          <p style={{ fontSize: "13px", color: "var(--text-tertiary)", margin: 0 }}>Schedule a patient appointment with a doctor</p>
-        </div>
-      </div>
-
-      {error && (
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "12px 16px", background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: "8px", marginBottom: "20px", color: "#DC2626", fontSize: "14px" }}>
-          <AlertCircle size={16} /> {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit}>
-        <div style={{ background: "var(--bg-secondary)", borderRadius: "12px", border: "1px solid var(--border)", padding: "24px", marginBottom: "16px" }}>
-          <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope)", marginBottom: "18px", display: "flex", alignItems: "center", gap: "8px" }}>
-            <User size={15} color="var(--primary)" /> Select Patient
-          </h3>
-          <div style={{ marginBottom: "12px" }}>
-            <label style={labelStyle}>Search Patient *</label>
-            <input style={inputStyle} placeholder="Type name or ID..." value={patientSearch} onChange={e => setPatientSearch(e.target.value)} />
-          </div>
-          {fetchingPatients && <div style={{ fontSize: "12px", color: "var(--text-tertiary)", marginBottom: "8px" }}>Searching...</div>}
-          {patients.length > 0 && (
-            <div style={{ border: "1px solid var(--border)", borderRadius: "8px", overflow: "hidden", maxHeight: "180px", overflowY: "auto" }}>
-              {patients.map(p => (
-                <div key={p.id} onClick={() => { set("patientId", p.id); setPatientSearch(`${p.firstName} ${p.lastName}`); }}
-                  style={{ padding: "10px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", background: form.patientId === p.id ? "var(--primary-muted)" : "var(--bg-primary)", borderBottom: "1px solid var(--border)", transition: "background 0.15s" }}>
-                  <div>
-                    <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>{p.firstName} {p.lastName}</div>
-                    <div style={{ color: "var(--text-tertiary)", fontSize: "11px" }}>{p.patientId} · {p.phone}</div>
-                  </div>
-                  {form.patientId === p.id && <CheckCircle size={14} color="var(--primary)" />}
-                </div>
-              ))}
-            </div>
-          )}
-          {selectedPatient && (
-            <div style={{ marginTop: "8px", padding: "8px 12px", background: "var(--primary-muted)", borderRadius: "6px", fontSize: "12px", color: "var(--primary)", fontWeight: "600" }}>
-              ✓ {selectedPatient.firstName} {selectedPatient.lastName} selected
-            </div>
-          )}
-        </div>
-
-        <div style={{ background: "var(--bg-secondary)", borderRadius: "12px", border: "1px solid var(--border)", padding: "24px", marginBottom: "16px" }}>
-          <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope)", marginBottom: "18px", display: "flex", alignItems: "center", gap: "8px" }}>
-            <Stethoscope size={15} color="var(--primary)" /> Select Doctor
-          </h3>
-          <div style={{ marginBottom: "12px" }}>
-            <label style={labelStyle}>Search Doctor *</label>
-            <input style={inputStyle} placeholder="Type doctor name or specialty..." value={doctorSearch} onChange={e => setDoctorSearch(e.target.value)} />
-          </div>
-          {fetchingDoctors && <div style={{ fontSize: "12px", color: "var(--text-tertiary)", marginBottom: "8px" }}>Searching...</div>}
-          {doctors.length > 0 && (
-            <div style={{ border: "1px solid var(--border)", borderRadius: "8px", overflow: "hidden", maxHeight: "180px", overflowY: "auto" }}>
-              {doctors.map(d => (
-                <div key={d.id} onClick={() => { set("doctorId", d.id); setDoctorSearch(d.user?.profile ? `Dr. ${d.user.profile.firstName} ${d.user.profile.lastName}` : d.id); }}
-                  style={{ padding: "10px 14px", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", background: form.doctorId === d.id ? "var(--primary-muted)" : "var(--bg-primary)", borderBottom: "1px solid var(--border)", transition: "background 0.15s" }}>
-                  <div>
-                    <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>Dr. {d.user?.profile?.firstName} {d.user?.profile?.lastName}</div>
-                    <div style={{ color: "var(--text-tertiary)", fontSize: "11px" }}>{d.specialization} · {d.department?.name}</div>
-                  </div>
-                  {form.doctorId === d.id && <CheckCircle size={14} color="var(--primary)" />}
-                </div>
-              ))}
-            </div>
-          )}
-          {selectedDoctor && (
-            <div style={{ marginTop: "8px", padding: "8px 12px", background: "var(--primary-muted)", borderRadius: "6px", fontSize: "12px", color: "var(--primary)", fontWeight: "600" }}>
-              ✓ {doctorSearch} selected
-            </div>
-          )}
-        </div>
-
-        <div style={{ background: "var(--bg-secondary)", borderRadius: "12px", border: "1px solid var(--border)", padding: "24px", marginBottom: "16px" }}>
-          <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope)", marginBottom: "18px", display: "flex", alignItems: "center", gap: "8px" }}>
-            <Calendar size={15} color="var(--primary)" /> Schedule Details
-          </h3>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
-            <div><label style={labelStyle}>Date *</label><input type="date" style={inputStyle} value={form.date} onChange={e => set("date", e.target.value)} min={new Date().toISOString().split("T")[0]} required /></div>
-            <div><label style={labelStyle}>Time *</label>
-              <select style={inputStyle} value={form.time} onChange={e => set("time", e.target.value)} required>
-                <option value="">Select time...</option>
-                {timeSlots.filter(t => { const h = parseInt(t.split(":")[0]); return h >= 8 && h <= 20; }).map(t => <option key={t} value={t}>{t}</option>)}
+    <div className="animate-fadeIn" style={{ maxWidth: 720, margin: "0 auto", display: "grid", gap: 16 }}>
+      <Link href="/appointments" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--primary)" }}><ArrowLeft size={14} aria-hidden /> Appointments</Link>
+      <PageHeader title="New appointment" subtitle="Book a patient with a doctor" />
+      <Card>
+        <form onSubmit={submit} style={{ display: "grid", gap: 14 }}>
+          <label className="label">Find patient<input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, patient ID or phone" /></label>
+          <label className="label">Patient *
+            <select className="input" required value={form.patientId} onChange={(e) => set({ patientId: e.target.value })}>
+              <option value="">Select a patient</option>
+              {patients.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName} ({p.patientId})</option>)}
+            </select>
+          </label>
+          <label className="label">Doctor *
+            <select className="input" required disabled={isDoctor} value={form.doctorId} onChange={(e) => set({ doctorId: e.target.value })}>
+              <option value="">Select a doctor</option>
+              {doctors.map((d) => <option key={d.id} value={d.id}>Dr. {d.user.profile?.firstName} {d.user.profile?.lastName} · {d.specialization}</option>)}
+            </select>
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+            <label className="label">Date *<input className="input" type="date" required min={localDateInput()} value={form.date} onChange={(e) => set({ date: e.target.value })} /></label>
+            <label className="label">Time *
+              <select className="input" required value={form.time} onChange={(e) => set({ time: e.target.value })}>
+                <option value="">Select a time</option>
+                {SLOTS.map((t) => <option key={t}>{t}</option>)}
               </select>
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
-            <div><label style={labelStyle}>Appointment Type *</label>
-              <select style={inputStyle} value={form.type} onChange={e => set("type", e.target.value)}>
-                {APPOINTMENT_TYPES.map(t => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}
+            </label>
+            <label className="label">Type
+              <select className="input" value={form.type} onChange={(e) => set({ type: e.target.value })}>
+                {TYPES.map((t) => <option key={t} value={t}>{t.replace(/_/g, " ").toLowerCase()}</option>)}
               </select>
-            </div>
-            <div><label style={labelStyle}>Priority</label>
-              <select style={inputStyle} value={form.priority} onChange={e => set("priority", e.target.value)}>
-                <option value="NORMAL">Normal</option>
-                <option value="URGENT">Urgent</option>
-                <option value="EMERGENCY">Emergency</option>
-              </select>
-            </div>
+            </label>
           </div>
-          <div><label style={labelStyle}>Notes / Reason for Visit</label>
-            <textarea style={{ ...inputStyle, minHeight: "80px", resize: "vertical" }} value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Describe the reason for visit or any special notes..." />
+          <label className="label">Reason for visit<textarea className="input" rows={3} maxLength={2000} value={form.symptoms} onChange={(e) => set({ symptoms: e.target.value })} /></label>
+          {error && <p role="alert" style={{ color: "var(--error)", fontSize: 13 }}>{error}</p>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <Link href="/appointments" className="btn btn-secondary">Cancel</Link>
+            <Button type="submit" loading={busy}>Book appointment</Button>
           </div>
-        </div>
-
-        <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
-          <Link href="/appointments" className="btn btn-secondary">Cancel</Link>
-          <button type="submit" className="btn btn-primary" disabled={loading} style={{ minWidth: "180px" }}>
-            {loading ? "Booking..." : "✓ Book Appointment"}
-          </button>
-        </div>
-      </form>
+        </form>
+      </Card>
     </div>
   );
 }

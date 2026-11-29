@@ -15,10 +15,51 @@ export class ApiError extends Error {
     public status: number,
     public code?: string,
     public data?: unknown,
+    /** Field-level validation issues (zod: `{ path, message }[]`) when the API returns them. */
+    public errors?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** First field-level validation message from an API error, prefixed with the field name; else the error message. */
+export function firstApiError(err: unknown, fallback = "Something went wrong. Please try again."): string {
+  if (!(err instanceof ApiError)) return err instanceof Error && err.message ? err.message : fallback;
+  for (const source of [err.errors, err.data]) {
+    const list = Array.isArray(source)
+      ? source
+      : source && typeof source === "object" && Array.isArray((source as { errors?: unknown }).errors)
+        ? (source as { errors: unknown[] }).errors
+        : [];
+    const first = list.find((e): e is { message: string; path?: unknown } => !!e && typeof e === "object" && typeof (e as { message?: unknown }).message === "string");
+    if (first) {
+      const path = Array.isArray(first.path) ? first.path.join(".") : typeof first.path === "string" ? first.path : "";
+      return path ? `${path}: ${first.message}` : first.message;
+    }
+  }
+  return err.message || fallback;
+}
+
+/** Calls that legitimately return 401 for bad credentials; they must not end the session. */
+const NO_SESSION_ENDPOINTS = ["/auth/login", "/auth/signup"];
+let sessionExpiring = false;
+
+/**
+ * A 401 means the access token is missing, expired or revoked. Clear the local session and send
+ * the user to sign in again. Kept local (not lib/session's signOut) to avoid an import cycle,
+ * and because calling /auth/logout with a dead token would 401 again.
+ */
+function handleUnauthorized(endpoint: string) {
+  if (typeof window === "undefined" || sessionExpiring) return;
+  if (NO_SESSION_ENDPOINTS.some((p) => endpoint.startsWith(p))) return;
+  if (!localStorage.getItem("accessToken") && !localStorage.getItem("user")) return;
+  sessionExpiring = true;
+  for (const key of ["accessToken", "user", "hospital-os-store"]) localStorage.removeItem(key);
+  sessionStorage.clear();
+  // Full reload on purpose: drops every in-memory cache of the old session.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.href = "/login?expired=1";
 }
 
 async function apiFetch<T>(
@@ -45,7 +86,8 @@ async function apiFetch<T>(
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new ApiError(data.message || "Request failed", response.status, data.code, data.data);
+    if (response.status === 401) handleUnauthorized(endpoint);
+    throw new ApiError(data.message || "Request failed", response.status, data.code, data.data, data.errors);
   }
 
   return data;
@@ -60,6 +102,7 @@ export async function apiFetchBlobUrl(endpoint: string): Promise<{ url: string; 
     throw new ApiError("Unable to reach the server.", 0, "NETWORK");
   }
   if (!response.ok) {
+    if (response.status === 401) handleUnauthorized(endpoint);
     const data = await response.json().catch(() => ({}));
     throw new ApiError(data.message || "File unavailable", response.status, data.code);
   }
@@ -83,6 +126,20 @@ export const authApi = {
     apiFetch("/auth/signup", { method: "POST", body: JSON.stringify(data) }),
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
   me: () => apiFetch("/auth/me"),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiFetch("/auth/change-password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) }),
+};
+
+// ── Staff chat ───────────────────────────────
+export const chatApi = {
+  users: (search?: string) => apiFetch(`/chat/users${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  conversations: () => apiFetch("/chat/conversations"),
+  startDirect: (recipientId: string) =>
+    apiFetch("/chat/conversations", { method: "POST", body: JSON.stringify({ recipientId, type: "DIRECT" }) }),
+  messages: (conversationId: string) => apiFetch(`/chat/conversations/${conversationId}/messages`),
+  send: (conversationId: string, content: string) =>
+    apiFetch(`/chat/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ content, messageType: "TEXT" }) }),
+  markRead: (conversationId: string) => apiFetch(`/chat/conversations/${conversationId}/read`, { method: "PATCH" }),
 };
 
 // ── Patients ──────────────────────────────────
@@ -104,9 +161,10 @@ export const patientApi = {
 
 // ── Appointments ──────────────────────────────
 export const appointmentApi = {
-  list: (params?: { page?: number; status?: string; doctorId?: string; date?: string }) => {
+  list: (params?: { page?: number; limit?: number; status?: string; doctorId?: string; date?: string }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
     if (params?.status) query.set("status", params.status);
     if (params?.doctorId) query.set("doctorId", params.doctorId);
     if (params?.date) query.set("date", params.date);
@@ -137,6 +195,8 @@ export const doctorApi = {
 };
 
 // ── Billing ───────────────────────────────────
+export const PAYMENT_METHODS = ["CASH", "CARD", "UPI", "NET_BANKING", "INSURANCE", "CHEQUE"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const billingApi = {
   list: (params?: { page?: number; status?: string }) => {
     const query = new URLSearchParams();
@@ -144,9 +204,14 @@ export const billingApi = {
     if (params?.status) query.set("status", params.status);
     return apiFetch(`/billing?${query}`);
   },
-  create: (data: unknown) =>
-    apiFetch("/billing", { method: "POST", body: JSON.stringify(data) }),
-  addPayment: (billId: string, data: unknown) =>
+  create: (data: {
+    patientId: string;
+    items: { description: string; quantity: number; unitPrice: number; category: string }[];
+    discount?: number;
+    tax?: number;
+    notes?: string;
+  }) => apiFetch("/billing", { method: "POST", body: JSON.stringify(data) }),
+  addPayment: (billId: string, data: { amount: number; method: PaymentMethod; transactionId?: string; notes?: string }) =>
     apiFetch(`/billing/${billId}/payment`, { method: "POST", body: JSON.stringify(data) }),
 };
 
@@ -202,10 +267,11 @@ export const roomApi = {
     apiFetch(`/rooms/${roomId}/assign`, { method: "POST", body: JSON.stringify(data) }),
   setStatus: (roomId: string, status: string) =>
     apiFetch(`/rooms/${roomId}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
-  transfer: (roomId: string, toRoomId: string, reason?: string) =>
-    apiFetch(`/rooms/${roomId}/transfer`, { method: "POST", body: JSON.stringify({ toRoomId, reason }) }),
-  dischargePatient: (roomId: string, dischargeNotes?: string) =>
-    apiFetch(`/rooms/${roomId}/discharge`, { method: "POST", body: JSON.stringify({ dischargeNotes }) }),
+  transfer: (roomId: string, toRoomId: string, reason?: string, admissionId?: string) =>
+    apiFetch(`/rooms/${roomId}/transfer`, { method: "POST", body: JSON.stringify({ toRoomId, reason, admissionId }) }),
+  /** `admissionId` is the admission's record id; required when the room holds several patients. */
+  dischargePatient: (roomId: string, dischargeNotes?: string, admissionId?: string) =>
+    apiFetch(`/rooms/${roomId}/discharge`, { method: "POST", body: JSON.stringify({ dischargeNotes, admissionId }) }),
 };
 
 // ── Staff ──────────────────────────────────────

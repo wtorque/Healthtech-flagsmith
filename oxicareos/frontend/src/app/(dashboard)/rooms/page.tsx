@@ -11,19 +11,24 @@ import { ErrorCard } from "@/components/portal/common";
 import AddRoomModal from "@/components/modals/AddRoomModal";
 
 // Bed management (admissions desk + nursing). Doctors do not use this page; they see their own
-// inpatients under "My Inpatients". Bed lifecycle: AVAILABLE → OCCUPIED → CLEANING → AVAILABLE.
+// inpatients under "My Inpatients". A room holds `capacity` beds: it is AVAILABLE while a bed is free,
+// OCCUPIED when full, and CLEANING once its last patient leaves.
 
 interface Doc { id: string; specialization: string; user: { profile: { firstName: string; lastName: string } | null } }
 interface Room {
   id: string; roomNumber: string; type: string; status: string; floor: number; wing?: string | null; dailyRate: number; capacity: number;
   department?: { name: string } | null;
-  currentPatient: { id: string; firstName: string; lastName: string; patientId: string; gender: string; dateOfBirth: string } | null;
-  currentAdmission: { admissionId: string; admittedAt: string; admissionReason: string; diagnosis?: string | null; attendingDoctor: Doc | null } | null;
+  bedsOccupied: number;
+  occupants: Occupant[];
+}
+interface Occupant {
+  id: string; admissionId: string; admittedAt: string; admissionReason: string; diagnosis?: string | null; attendingDoctor: Doc | null;
+  patient: { id: string; firstName: string; lastName: string; patientId: string };
 }
 
 const STATUS: Record<string, { label: string; bg: string; color: string }> = {
   AVAILABLE: { label: "Available", bg: "rgba(22,163,74,0.12)", color: "#15803D" },
-  OCCUPIED: { label: "Occupied", bg: "rgba(37,99,235,0.12)", color: "#1D4ED8" },
+  OCCUPIED: { label: "Full", bg: "rgba(37,99,235,0.12)", color: "#1D4ED8" },
   CLEANING: { label: "Cleaning", bg: "rgba(14,165,233,0.14)", color: "#0369A1" },
   MAINTENANCE: { label: "Maintenance", bg: "rgba(217,119,6,0.14)", color: "#B45309" },
   RESERVED: { label: "Reserved", bg: "rgba(124,58,237,0.12)", color: "#6D28D9" },
@@ -106,7 +111,7 @@ function AdmitDialog({ room, onClose, onDone }: { room: Room; onClose: () => voi
   );
 }
 
-function TransferDialog({ room, available, onClose, onDone }: { room: Room; available: Room[]; onClose: () => void; onDone: () => void }) {
+function TransferDialog({ room, occupant, available, onClose, onDone }: { room: Room; occupant: Occupant; available: Room[]; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
@@ -116,7 +121,7 @@ function TransferDialog({ room, available, onClose, onDone }: { room: Room; avai
     if (!to) return;
     setBusy(true);
     try {
-      const res = await roomApi.transfer(room.id, to, reason.trim() || undefined);
+      const res = await roomApi.transfer(room.id, to, reason.trim() || undefined, occupant.id);
       toast("success", res.message ?? "Transferred");
       onDone();
     } catch (err) {
@@ -126,16 +131,16 @@ function TransferDialog({ room, available, onClose, onDone }: { room: Room; avai
     }
   };
   return (
-    <Dialog title={`Transfer ${room.currentPatient?.firstName ?? "patient"} from ${room.roomNumber}`} onClose={onClose}>
+    <Dialog title={`Transfer ${occupant.patient.firstName} from ${room.roomNumber}`} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
         <label style={fld}>Move to *
           <select className="input" value={to} onChange={(e) => setTo(e.target.value)} required>
             <option value="">Select an available bed</option>
-            {available.map((r) => <option key={r.id} value={r.id}>{r.roomNumber} · {TYPE_LABEL(r.type)} · floor {r.floor} · ₹{r.dailyRate}/day</option>)}
+            {available.map((r) => <option key={r.id} value={r.id}>{r.roomNumber} · {TYPE_LABEL(r.type)} · floor {r.floor} · {r.capacity - r.bedsOccupied} free · ₹{r.dailyRate}/day</option>)}
           </select>
         </label>
         <label style={fld}>Reason<input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Step-down from ICU" /></label>
-        <p style={{ fontSize: 12, color: "var(--text-tertiary)" }}>The old bed goes to cleaning automatically.</p>
+        <p style={{ fontSize: 12, color: "var(--text-tertiary)" }}>The room goes to cleaning if this was its last patient.</p>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={busy} disabled={!to}>Transfer</Button>
@@ -152,7 +157,7 @@ export default function RoomsPage() {
   const [role, setRole] = useState("");
   const [filter, setFilter] = useState<string>("ALL");
   const [admit, setAdmit] = useState<Room | null>(null);
-  const [transfer, setTransfer] = useState<Room | null>(null);
+  const [transfer, setTransfer] = useState<{ room: Room; occupant: Occupant } | null>(null);
   const [confirmDischarge, setConfirmDischarge] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -185,10 +190,10 @@ export default function RoomsPage() {
       setBusy(null);
     }
   };
-  const discharge = async (r: Room) => {
-    setBusy(r.id + "D");
+  const discharge = async (r: Room, o: Occupant) => {
+    setBusy(o.id + "D");
     try {
-      const res = await roomApi.dischargePatient(r.id, "Discharged at admissions desk");
+      const res = await roomApi.dischargePatient(r.id, "Discharged at admissions desk", o.id);
       toast("success", res.message ?? "Discharged");
       setConfirmDischarge(null);
       await load();
@@ -208,8 +213,10 @@ export default function RoomsPage() {
   if (error) return <ErrorCard message={error} onRetry={load} />;
   if (!rooms) return <Skeleton height={360} borderRadius={16} />;
 
-  const occupancy = rooms.length ? Math.round(((counts.OCCUPIED ?? 0) / rooms.length) * 100) : 0;
-  const available = rooms.filter((r) => r.status === "AVAILABLE");
+  const totalBeds = rooms.reduce((n, r) => n + r.capacity, 0);
+  const occupiedBeds = rooms.reduce((n, r) => n + r.bedsOccupied, 0);
+  const occupancy = totalBeds ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+  const available = rooms.filter((r) => r.status === "AVAILABLE" && r.bedsOccupied < r.capacity);
   const visible = rooms.filter((r) => filter === "ALL" || r.status === filter);
 
   return (
@@ -221,7 +228,7 @@ export default function RoomsPage() {
       />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
-        <Card padding="16px"><div style={{ fontSize: 26, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{occupancy}%</div><div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Occupancy</div></Card>
+        <Card padding="16px"><div style={{ fontSize: 26, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{occupancy}%</div><div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Occupancy · {occupiedBeds}/{totalBeds} beds</div></Card>
         {["AVAILABLE", "OCCUPIED", "CLEANING", "MAINTENANCE"].map((s) => (
           <Card key={s} padding="16px"><div style={{ fontSize: 26, fontWeight: 800, color: STATUS[s].color, fontVariantNumeric: "tabular-nums" }}>{counts[s] ?? 0}</div><div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{STATUS[s].label}</div></Card>
         ))}
@@ -241,46 +248,47 @@ export default function RoomsPage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 14 }}>
           {visible.map((r) => {
             const s = STATUS[r.status] ?? STATUS.OUT_OF_SERVICE;
-            const p = r.currentPatient;
-            const a = r.currentAdmission;
+            const free = r.capacity - r.bedsOccupied;
             return (
               <Card key={r.id} padding="16px">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 16, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 6 }}><BedDouble size={16} aria-hidden /> {r.roomNumber}</div>
                     <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{TYPE_LABEL(r.type)} · floor {r.floor}{r.wing ? ` · ${r.wing}` : ""} · ₹{r.dailyRate}/day</div>
+                    <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{r.bedsOccupied} of {r.capacity} {r.capacity === 1 ? "bed" : "beds"} occupied</div>
                   </div>
                   <span style={{ padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, background: s.bg, color: s.color }}>{s.label}</span>
                 </div>
 
-                {p && a ? (
-                  <div style={{ marginTop: 12, padding: 10, borderRadius: 10, background: "var(--surface-2)", fontSize: 13, display: "grid", gap: 2 }}>
-                    <Link href={`/patients/${p.id}`} style={{ fontWeight: 700, color: "var(--primary)" }}>{p.firstName} {p.lastName}</Link>
-                    <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>{p.patientId} · {a.admissionId} · day {daysSince(a.admittedAt) + 1}</span>
-                    <span><Stethoscope size={12} style={{ display: "inline", marginRight: 4 }} aria-hidden />{docName(a.attendingDoctor)}</span>
-                    <span style={{ color: "var(--text-secondary)" }}>{a.diagnosis ?? a.admissionReason}</span>
+                {r.occupants.map((o) => (
+                  <div key={o.id} style={{ marginTop: 12, padding: 10, borderRadius: 10, background: "var(--surface-2)", fontSize: 13, display: "grid", gap: 2 }}>
+                    <Link href={`/patients/${o.patient.id}`} style={{ fontWeight: 700, color: "var(--primary)" }}>{o.patient.firstName} {o.patient.lastName}</Link>
+                    <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>{o.patient.patientId} · {o.admissionId} · day {daysSince(o.admittedAt) + 1}</span>
+                    <span><Stethoscope size={12} style={{ display: "inline", marginRight: 4 }} aria-hidden />{docName(o.attendingDoctor)}</span>
+                    <span style={{ color: "var(--text-secondary)" }}>{o.diagnosis ?? o.admissionReason}</span>
+                    {desk && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                        <Button size="sm" variant="secondary" disabled={!available.some((x) => x.id !== r.id)} onClick={() => setTransfer({ room: r, occupant: o })} aria-label={`Transfer ${o.patient.firstName} ${o.patient.lastName}`}><ArrowRightLeft size={13} /> Transfer</Button>
+                        {confirmDischarge === o.id ? (
+                          <>
+                            <Button size="sm" loading={busy === o.id + "D"} onClick={() => void discharge(r, o)}>Confirm discharge</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setConfirmDischarge(null)}>Cancel</Button>
+                          </>
+                        ) : (
+                          <Button size="sm" variant="secondary" onClick={() => setConfirmDischarge(o.id)} aria-label={`Discharge ${o.patient.firstName} ${o.patient.lastName}`}><LogOut size={13} /> Discharge</Button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                ) : (
+                ))}
+                {r.occupants.length === 0 && (
                   <p style={{ marginTop: 12, fontSize: 13, color: "var(--text-tertiary)" }}>{r.status === "CLEANING" ? "Awaiting housekeeping after discharge" : r.status === "AVAILABLE" ? "Ready for a patient" : "Not in use"}</p>
                 )}
 
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
-                  {desk && r.status === "AVAILABLE" && <Button size="sm" onClick={() => setAdmit(r)}><Plus size={13} /> Admit patient</Button>}
-                  {desk && r.status === "OCCUPIED" && (
-                    <>
-                      <Button size="sm" variant="secondary" disabled={!available.length} onClick={() => setTransfer(r)}><ArrowRightLeft size={13} /> Transfer</Button>
-                      {confirmDischarge === r.id ? (
-                        <>
-                          <Button size="sm" loading={busy === r.id + "D"} onClick={() => void discharge(r)}>Confirm discharge</Button>
-                          <Button size="sm" variant="ghost" onClick={() => setConfirmDischarge(null)}>Cancel</Button>
-                        </>
-                      ) : (
-                        <Button size="sm" variant="secondary" onClick={() => setConfirmDischarge(r.id)}><LogOut size={13} /> Discharge</Button>
-                      )}
-                    </>
-                  )}
+                  {desk && r.status === "AVAILABLE" && free > 0 && <Button size="sm" onClick={() => setAdmit(r)}><Plus size={13} /> Admit patient</Button>}
                   {housekeeping && r.status === "CLEANING" && <Button size="sm" loading={busy === r.id + "AVAILABLE"} onClick={() => void setStatus(r, "AVAILABLE")}><Brush size={13} /> Mark cleaned</Button>}
-                  {housekeeping && r.status === "AVAILABLE" && <Button size="sm" variant="ghost" loading={busy === r.id + "MAINTENANCE"} onClick={() => void setStatus(r, "MAINTENANCE")}><Wrench size={13} /> Maintenance</Button>}
+                  {housekeeping && r.status === "AVAILABLE" && r.bedsOccupied === 0 && <Button size="sm" variant="ghost" loading={busy === r.id + "MAINTENANCE"} onClick={() => void setStatus(r, "MAINTENANCE")}><Wrench size={13} /> Maintenance</Button>}
                   {housekeeping && (r.status === "MAINTENANCE" || r.status === "OUT_OF_SERVICE" || r.status === "RESERVED") && <Button size="sm" variant="secondary" loading={busy === r.id + "AVAILABLE"} onClick={() => void setStatus(r, "AVAILABLE")}>Back in service</Button>}
                 </div>
               </Card>
@@ -290,7 +298,7 @@ export default function RoomsPage() {
       )}
 
       {admit && <AdmitDialog room={admit} onClose={() => setAdmit(null)} onDone={() => { setAdmit(null); void load(); }} />}
-      {transfer && <TransferDialog room={transfer} available={available} onClose={() => setTransfer(null)} onDone={() => { setTransfer(null); void load(); }} />}
+      {transfer && <TransferDialog room={transfer.room} occupant={transfer.occupant} available={available.filter((r) => r.id !== transfer.room.id)} onClose={() => setTransfer(null)} onDone={() => { setTransfer(null); void load(); }} />}
       {adding && <AddRoomModal onClose={() => setAdding(false)} onSuccess={load} />}
     </div>
   );

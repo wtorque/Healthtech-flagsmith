@@ -65,3 +65,9 @@ export function calculateAge(dateOfBirth: string | Date): number {
   }
   return age;
 }
+
+/** YYYY-MM-DD for the user's local calendar day (unlike toISOString, which is UTC). For <input type="date"> min/max. */
+export function localDateInput(date: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

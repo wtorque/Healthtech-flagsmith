@@ -29,13 +29,15 @@ router.get('/users', async (req: AuthRequest, res: Response) => {
     const where: Record<string, unknown> = {
       id: { not: req.user!.id },
       isActive: true,
+      // Staff messaging only: patient accounts are never listed here.
+      role: { not: 'PATIENT' },
     };
 
     if (search) {
       where.OR = [
-        { email: { contains: search } },
-        { profile: { firstName: { contains: search } } },
-        { profile: { lastName: { contains: search } } },
+        { email: { contains: search, mode: 'insensitive' } },
+        { profile: { firstName: { contains: search, mode: 'insensitive' } } },
+        { profile: { lastName: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -108,6 +110,12 @@ router.post('/conversations', async (req: AuthRequest, res: Response) => {
   try {
     const body = createConversationSchema.parse(req.body);
     const currentUserId = req.user!.id;
+
+    const others = [...new Set([body.recipientId, ...(body.participantIds ?? [])])].filter((id): id is string => !!id && id !== currentUserId);
+    if ((await prisma.user.count({ where: { id: { in: others }, isActive: true, role: { not: 'PATIENT' } } })) !== others.length) {
+      res.status(400).json({ success: false, message: 'Messages can only be sent to active staff' });
+      return;
+    }
 
     if (body.type === 'DIRECT') {
       const recipientId = body.recipientId;
@@ -218,7 +226,7 @@ router.post('/conversations', async (req: AuthRequest, res: Response) => {
 router.get('/conversations/:id/messages', async (req: AuthRequest, res: Response) => {
   try {
     const conversationId = req.params.id as string;
-    const limit = parseInt(req.query.limit as string) || 50;
+    const limit = Math.max(1, Math.min(200, parseInt(req.query.limit as string, 10) || 50));
     const currentUserId = req.user!.id;
 
     // Ensure user is participant
@@ -233,9 +241,10 @@ router.get('/conversations/:id/messages', async (req: AuthRequest, res: Response
       return;
     }
 
+    // Newest `limit` messages, returned oldest-first for display.
     const messages = await prisma.chatMessage.findMany({
       where: { conversationId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: limit,
       include: {
         sender: {
@@ -249,7 +258,7 @@ router.get('/conversations/:id/messages', async (req: AuthRequest, res: Response
       },
     });
 
-    res.json({ success: true, data: messages });
+    res.json({ success: true, data: messages.reverse() });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Failed to fetch messages' });
   }

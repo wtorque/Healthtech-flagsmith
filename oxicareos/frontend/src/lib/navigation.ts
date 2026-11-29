@@ -45,7 +45,7 @@ export interface NavFlags {
 }
 
 /** Old staff modules that still show sample data; hidden unless `legacy_static_modules` is ON. */
-export const LEGACY_HREFS = ["/billing", "/doctors", "/reports", "/appointments"];
+export const LEGACY_HREFS = ["/doctors", "/reports"];
 export const isLegacyPath = (pathname: string) => LEGACY_HREFS.some((h) => pathname === h || pathname.startsWith(h + "/"));
 
 const I = {
@@ -82,9 +82,13 @@ function staffNavigation(role: string, flags: NavFlags): Navigation {
 function staffNavigationAll(role: string): Navigation {
   // Bed management belongs to the admissions desk and nursing; doctors only see their own inpatients.
   const canManageBeds = ["ADMIN", "RECEPTIONIST", "NURSE"].includes(role);
-  const clinical: NavItem[] = [I.patients, I.appointments, I.doctors, ...(canManageBeds ? [I.rooms] : [])];
-  const operations: NavItem[] = [I.billing, I.pharmacy, I.lab, I.chat];
-  if (role === "PHARMACIST" || role === "ADMIN") operations.splice(2, 0, I.pharmacyOrders);
+  // Mirrors the backend: appointments are clinical (desk, nursing, doctors); billing is the desk only.
+  const canSeeAppointments = ["ADMIN", "RECEPTIONIST", "NURSE", "DOCTOR"].includes(role);
+  const canBill = ["ADMIN", "RECEPTIONIST"].includes(role);
+  const clinical: NavItem[] = [I.patients, ...(canSeeAppointments ? [I.appointments] : []), I.doctors, ...(canManageBeds ? [I.rooms] : [])];
+  const canSeeLab = ["ADMIN", "LAB_TECH", "NURSE"].includes(role);
+  const operations: NavItem[] = [...(canBill ? [I.billing] : []), I.pharmacy, ...(canSeeLab ? [I.lab] : []), I.chat];
+  if (role === "PHARMACIST" || role === "ADMIN") operations.splice(operations.indexOf(I.pharmacy) + 1, 0, I.pharmacyOrders);
   const analytics: NavItem[] = [I.reports, ...(role === "ADMIN" ? [I.experiments] : [])];
   const overview: NavItem[] = role === "DOCTOR" ? [I.workspace, I.inpatients, I.dashboard] : [I.dashboard];
 

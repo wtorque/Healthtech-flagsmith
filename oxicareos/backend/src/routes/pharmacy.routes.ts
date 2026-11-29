@@ -172,7 +172,7 @@ router.get('/orders', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest,
 const ORDER_FLOW: Record<string, string[]> = {
   REQUESTED: ['VERIFIED', 'REJECTED'],
   VERIFIED: ['READY', 'REJECTED'],
-  READY: ['DISPENSED'],
+  READY: ['DISPENSED', 'REJECTED'], // e.g. the prescription expired before pickup
   DISPENSED: [],
   REJECTED: [],
   CANCELLED: [],
@@ -184,6 +184,13 @@ const ORDER_MESSAGES: Record<string, string> = {
   DISPENSED: 'Your medicines have been dispensed.',
   REJECTED: 'The pharmacy could not fulfil your order. Please check the note.',
 };
+
+/** A transition that lost a race or hit a business rule. Message is safe to show the client. */
+class OrderConflict extends Error {}
+
+function prescriptionUsable(rx: { status: string; validUntil: Date | null }): boolean {
+  return rx.status === 'ACTIVE' && (!rx.validUntil || rx.validUntil >= new Date());
+}
 
 // PATCH /api/v1/pharmacy/orders/:id/status
 router.patch('/orders/:id/status', authorize('ADMIN', 'PHARMACIST'), async (req: AuthRequest, res: Response) => {
@@ -200,30 +207,38 @@ router.patch('/orders/:id/status', authorize('ADMIN', 'PHARMACIST'), async (req:
       res.status(409).json({ success: false, message: `Cannot move a ${order.status} order to ${body.status}` });
       return;
     }
-    if (body.status === 'VERIFIED') {
-      const rx = order.prescription;
-      if (rx.status !== 'ACTIVE' || (rx.validUntil && rx.validUntil < new Date())) {
+    if (body.status === 'VERIFIED' || body.status === 'DISPENSED') {
+      if (!prescriptionUsable(order.prescription)) {
         res.status(409).json({ success: false, message: 'Prescription is no longer valid' });
         return;
       }
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Claim the transition first: the row lock serialises concurrent requests, and a second
+      // click sees the new status and matches nothing — so stock is never deducted twice.
+      const claimed = await tx.medicineOrder.updateMany({
+        where: { id: order.id, status: order.status },
+        data: { status: body.status, pharmacistNote: body.pharmacistNote, handledById: req.user!.id },
+      });
+      if (!claimed.count) throw new OrderConflict('Order was already updated');
       if (body.status === 'DISPENSED') {
+        // Re-check the prescription inside the transaction (it may have expired or been used).
+        const rx = await tx.prescription.updateMany({
+          where: { id: order.prescriptionId, status: 'ACTIVE', OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }] },
+          data: { status: 'COMPLETED' },
+        });
+        if (!rx.count) throw new OrderConflict('Prescription is no longer valid');
         // Deduct stock for every item, all-or-nothing.
         for (const item of order.prescription.items) {
           const r = await tx.medicine.updateMany({
             where: { id: item.medicineId, stockQuantity: { gte: item.quantity } },
             data: { stockQuantity: { decrement: item.quantity } },
           });
-          if (!r.count) throw new Error(`INSUFFICIENT_STOCK:${item.medicine.name}`);
+          if (!r.count) throw new OrderConflict(`Insufficient stock: ${item.medicine.name}`);
         }
-        await tx.prescription.update({ where: { id: order.prescriptionId }, data: { status: 'COMPLETED' } });
       }
-      return tx.medicineOrder.update({
-        where: { id: order.id },
-        data: { status: body.status, pharmacistNote: body.pharmacistNote, handledById: req.user!.id },
-      });
+      return tx.medicineOrder.findUniqueOrThrow({ where: { id: order.id } });
     });
 
     await audit(req, 'UPDATE_ORDER_STATUS', 'MedicineOrder', order.id, { status: body.status });
@@ -236,8 +251,8 @@ router.patch('/orders/:id/status', authorize('ADMIN', 'PHARMACIST'), async (req:
       res.status(400).json({ success: false, message: 'Validation failed', errors: error.errors });
       return;
     }
-    if (error instanceof Error && error.message.startsWith('INSUFFICIENT_STOCK:')) {
-      res.status(409).json({ success: false, message: `Insufficient stock: ${error.message.split(':')[1]}` });
+    if (error instanceof OrderConflict) {
+      res.status(409).json({ success: false, message: error.message });
       return;
     }
     res.status(500).json({ success: false, message: 'Failed to update order' });

@@ -60,7 +60,8 @@ router.get('/overview', async (req: PatientRequest, res: Response) => {
         include: { doctor: doctorSummary },
       }),
       listReportsForPatient(p.id),
-      prisma.prescription.count({ where: { patientId: p.id, status: 'ACTIVE' } }),
+      // Active = not completed/cancelled AND not past its validity date.
+      prisma.prescription.count({ where: { patientId: p.id, status: 'ACTIVE', OR: [{ validUntil: null }, { validUntil: { gte: now } }] } }),
       prisma.labTest.count({ where: { patientId: p.id, status: { in: ['ORDERED', 'SAMPLE_COLLECTED', 'PROCESSING'] } } }),
       prisma.medicineOrder.count({ where: { patientId: p.id, status: { in: ['REQUESTED', 'VERIFIED', 'READY'] } } }),
       prisma.notification.count({ where: { userId: req.user!.id, isRead: false } }),
@@ -609,42 +610,58 @@ router.put('/consents/:scope', async (req: PatientRequest, res: Response) => {
 
 // GET /api/v1/me/ai/status — what the UI should show before the user types anything
 router.get('/ai/status', requireFeature('patient_ai_assistant'), async (req: PatientRequest, res: Response) => {
-  const [assistant, reportContext] = await Promise.all([
-    hasConsent(req.patient!.id, 'AI_ASSISTANT'),
-    hasConsent(req.patient!.id, 'AI_REPORT_CONTEXT'),
-  ]);
-  res.json({ success: true, data: { configured: getAssistantClient().configured, consent: { assistant, reportContext } } });
+  try {
+    const [assistant, reportContext] = await Promise.all([
+      hasConsent(req.patient!.id, 'AI_ASSISTANT'),
+      hasConsent(req.patient!.id, 'AI_REPORT_CONTEXT'),
+    ]);
+    res.json({ success: true, data: { configured: getAssistantClient().configured, consent: { assistant, reportContext } } });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load assistant status' });
+  }
 });
 
 router.get('/ai/conversations', requireFeature('patient_ai_assistant'), async (req: PatientRequest, res: Response) => {
-  const conversations = await prisma.aiConversation.findMany({
-    where: { patientId: req.patient!.id },
-    orderBy: { updatedAt: 'desc' },
-    take: 30,
-    select: { id: true, title: true, createdAt: true, updatedAt: true },
-  });
-  res.json({ success: true, data: conversations });
+  try {
+    const conversations = await prisma.aiConversation.findMany({
+      where: { patientId: req.patient!.id },
+      orderBy: { updatedAt: 'desc' },
+      take: 30,
+      select: { id: true, title: true, createdAt: true, updatedAt: true },
+    });
+    res.json({ success: true, data: conversations });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load conversations' });
+  }
 });
 
 router.post('/ai/conversations', requireFeature('patient_ai_assistant'), async (req: PatientRequest, res: Response) => {
-  if (!(await hasConsent(req.patient!.id, 'AI_ASSISTANT'))) {
-    res.status(403).json({ success: false, code: 'CONSENT_REQUIRED', message: 'Consent to use the AI assistant is required' });
-    return;
+  try {
+    if (!(await hasConsent(req.patient!.id, 'AI_ASSISTANT'))) {
+      res.status(403).json({ success: false, code: 'CONSENT_REQUIRED', message: 'Consent to use the AI assistant is required' });
+      return;
+    }
+    const conversation = await prisma.aiConversation.create({ data: { patientId: req.patient!.id, title: 'New conversation' } });
+    res.status(201).json({ success: true, data: conversation });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to start conversation' });
   }
-  const conversation = await prisma.aiConversation.create({ data: { patientId: req.patient!.id, title: 'New conversation' } });
-  res.status(201).json({ success: true, data: conversation });
 });
 
 router.get('/ai/conversations/:id', requireFeature('patient_ai_assistant'), async (req: PatientRequest, res: Response) => {
-  const conversation = await prisma.aiConversation.findFirst({
-    where: { id: String(req.params.id), patientId: req.patient!.id },
-    include: { messages: { orderBy: { createdAt: 'asc' } } },
-  });
-  if (!conversation) {
-    res.status(404).json({ success: false, message: 'Conversation not found' });
-    return;
+  try {
+    const conversation = await prisma.aiConversation.findFirst({
+      where: { id: String(req.params.id), patientId: req.patient!.id },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!conversation) {
+      res.status(404).json({ success: false, message: 'Conversation not found' });
+      return;
+    }
+    res.json({ success: true, data: conversation });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load conversation' });
   }
-  res.json({ success: true, data: conversation });
 });
 
 const messageSchema = z.object({

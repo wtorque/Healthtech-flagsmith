@@ -151,6 +151,8 @@ function RecordPanel({ appt }: { appt: QueueItem }) {
     try {
       const { url } = await clinicalApi.reportFile(appt.patient.id, reportId);
       window.open(url, "_blank", "noopener");
+      // The new tab has loaded the blob by then; release the memory it holds.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       toast("error", e instanceof Error ? e.message : "File unavailable");
     }
@@ -380,9 +382,12 @@ export default function DoctorWorkspacePage() {
     void load(); // eslint-disable-line react-hooks/set-state-in-effect -- initial data load
   }, [load]);
 
+  // Optional new time per request: needed when the preferred time has passed or clashes.
+  const [newTimes, setNewTimes] = useState<Record<string, string>>({});
   const decide = async (a: QueueItem, decision: "ACCEPT" | "DECLINE") => {
     try {
-      await clinicalApi.decide(a.id, decision);
+      const at = decision === "ACCEPT" ? newTimes[a.id] : undefined;
+      await clinicalApi.decide(a.id, decision, at ? { scheduledAt: new Date(at).toISOString() } : undefined);
       toast("success", decision === "ACCEPT" ? "Consultation confirmed — patient notified" : "Request declined");
       await load();
     } catch (e) {
@@ -393,6 +398,9 @@ export default function DoctorWorkspacePage() {
   const requests = queue?.filter((a) => a.status === "REQUESTED") ?? [];
   const upcoming = queue?.filter((a) => a.status !== "REQUESTED") ?? [];
   const selected = queue?.find((a) => a.id === selectedId) ?? null;
+  // Skeletons only while the first load is in flight; on failure the ErrorCard above explains.
+  const loading = !queue && !error;
+  const unavailable = <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Queue unavailable.</p>;
 
   return (
     <div className="animate-fadeIn" style={{ display: "grid", gap: 20 }}>
@@ -402,12 +410,15 @@ export default function DoctorWorkspacePage() {
         <div style={{ display: "grid", gap: 16 }}>
           <Card padding="16px">
             <h2 style={sectionTitle}>Consultation requests {requests.length > 0 && <Badge variant="orange">{requests.length}</Badge>}</h2>
-            {!queue ? <Skeleton height={80} /> : requests.length === 0 ? <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No pending requests.</p> : requests.map((a) => (
+            {loading ? <Skeleton height={80} /> : !queue ? unavailable : requests.length === 0 ? <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No pending requests.</p> : requests.map((a) => (
               <div key={a.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
                 <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>{a.patient.firstName} {a.patient.lastName}</div>
                 <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Prefers {formatDate(a.scheduledAt)} {formatDate(a.scheduledAt, "time")} · {a.recordsShared ? "records shared" : "records not shared"}</div>
                 {a.triageUrgencyTier ? <div style={{ marginTop: 4 }}><TierBadge tier={a.triageUrgencyTier} /></div> : null}
                 {a.symptoms && <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4 }}>“{a.symptoms}”</div>}
+                <label className="label" style={{ display: "block", marginTop: 8 }}>Different time (optional)
+                  <input className="input" type="datetime-local" value={newTimes[a.id] ?? ""} onChange={(e) => setNewTimes((t) => ({ ...t, [a.id]: e.target.value }))} />
+                </label>
                 <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                   <Button size="sm" onClick={() => decide(a, "ACCEPT")}><Check size={13} /> Accept</Button>
                   <Button size="sm" variant="ghost" onClick={() => decide(a, "DECLINE")}><X size={13} /> Decline</Button>
@@ -417,7 +428,7 @@ export default function DoctorWorkspacePage() {
           </Card>
           <Card padding="16px">
             <h2 style={sectionTitle}>Upcoming & today</h2>
-            {!queue ? <Skeleton height={120} /> : upcoming.length === 0 ? <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No upcoming appointments.</p> : upcoming.map((a) => (
+            {loading ? <Skeleton height={120} /> : !queue ? unavailable : upcoming.length === 0 ? <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No upcoming appointments.</p> : upcoming.map((a) => (
               <button
                 key={a.id}
                 onClick={() => setSelectedId(a.id)}
@@ -454,7 +465,7 @@ export default function DoctorWorkspacePage() {
               <AiSummaryCard key={`ai-${selected.id}`} appt={selected} />
               <RecordPanel key={selected.patient.id} appt={selected} />
               <ConsultationForm key={selected.id} appt={selected} onSaved={load} />
-              {selected.status !== "COMPLETED" && <OrdersPanel appt={selected} />}
+              {selected.status !== "COMPLETED" && <OrdersPanel key={selected.id} appt={selected} />}
             </>
           )}
         </div>

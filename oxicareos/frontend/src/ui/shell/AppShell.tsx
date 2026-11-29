@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { usePathname } from "next/navigation";
+import { AlertTriangle } from "lucide-react";
 import { isLegacyPath, navigationFor } from "@/lib/navigation";
 import { useFeature } from "@/lib/features";
 import type { SessionUser } from "@/lib/session";
@@ -17,7 +18,8 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
   const { enabled: legacy, loading: legacyLoading } = useFeature("legacy_static_modules");
   const nav = useMemo(() => navigationFor(user.role, { aiAssistant, legacy }), [user.role, aiAssistant, legacy]);
   const pathname = usePathname();
-  const legacyBlocked = !legacyLoading && !legacy && isLegacyPath(pathname);
+  const legacyPath = isLegacyPath(pathname);
+  const legacyBlocked = !legacyLoading && !legacy && legacyPath;
   const collapsed = useSidebarCollapsed();
 
   return (
@@ -36,7 +38,13 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
           tabIndex={-1}
           className="page-body pb-[calc(var(--shell-tabbar)+env(safe-area-inset-bottom)+32px)] outline-none sm:pb-8"
         >
-          {legacyBlocked ? (
+          {legacyPath && legacyLoading ? (
+            // Do not flash sample data before we know whether the module is switched on.
+            <div aria-busy="true" aria-label="Loading" className="grid gap-4">
+              <div className="skeleton h-9 w-56 rounded-md" />
+              <div className="skeleton h-80 w-full rounded-lg" />
+            </div>
+          ) : legacyBlocked ? (
             <div className="mx-auto mt-10 max-w-lg rounded-lg bg-surface p-6 shadow-1">
               <h1 className="text-title-2 font-bold text-fg">Module turned off</h1>
               <p className="mt-2 text-callout text-fg-2">
@@ -44,6 +52,14 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
                 An administrator can turn it on in Flagsmith.
               </p>
             </div>
+          ) : legacyPath ? (
+            <>
+              <div role="note" className="mb-4 flex items-center gap-2 rounded-md bg-warn-tint px-3 py-2 text-footnote font-medium text-fg">
+                <AlertTriangle size={14} className="shrink-0 text-warn" aria-hidden />
+                Sample data — this module is not connected yet.
+              </div>
+              {children}
+            </>
           ) : (
             children
           )}

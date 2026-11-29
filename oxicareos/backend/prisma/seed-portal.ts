@@ -322,7 +322,7 @@ export async function seedPortalDemo(): Promise<void> {
     await prisma.admission.create({
       data: { admissionId: ip.adm, patientId: ip.patient.id, roomId: room.id, admittedById: receptionUser?.id ?? admin!.id, attendingDoctorId: ip.doctor.id, admissionReason: ip.reason, diagnosis: ip.dx, admittedAt: new Date(Date.now() - ip.daysAgo * 86_400_000) },
     });
-    await prisma.room.update({ where: { id: room.id }, data: { status: 'OCCUPIED' } });
+    await prisma.room.update({ where: { id: room.id }, data: { status: room.capacity > 1 ? 'AVAILABLE' : 'OCCUPIED' } });
   }
   await prisma.room.updateMany({ where: { roomNumber: 'GEN-202', status: 'AVAILABLE' }, data: { status: 'CLEANING' } });
   await prisma.room.updateMany({ where: { roomNumber: 'ICU-002', status: 'AVAILABLE' }, data: { status: 'MAINTENANCE' } });

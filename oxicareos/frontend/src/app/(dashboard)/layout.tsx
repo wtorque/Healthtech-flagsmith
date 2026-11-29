@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppShell } from "@/ui/shell/AppShell";
 import { FeatureFlagsProvider } from "@/lib/features";
 import { ToastProvider } from "@/components/ui/toast";
 import { Spinner } from "@/components/ui";
-import { getSessionUser, homeFor, type SessionUser } from "@/lib/session";
+import { getSessionUser, homeFor, signOut, type SessionUser } from "@/lib/session";
+import { ApiError, authApi } from "@/lib/api";
 
 /** Pages limited to specific staff roles. The backend enforces the same rules. */
 const ROLE_ONLY: { prefix: string; roles: string[] }[] = [
@@ -15,6 +16,11 @@ const ROLE_ONLY: { prefix: string; roles: string[] }[] = [
   { prefix: "/inpatients", roles: ["DOCTOR"] },
   { prefix: "/rooms", roles: ["ADMIN", "RECEPTIONIST", "NURSE"] },
   { prefix: "/pharmacy/orders", roles: ["ADMIN", "PHARMACIST"] },
+  { prefix: "/patients/new", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR", "NURSE"] },
+  { prefix: "/billing", roles: ["ADMIN", "RECEPTIONIST"] },
+  { prefix: "/lab", roles: ["ADMIN", "LAB_TECH", "NURSE"] },
+  { prefix: "/appointments/new", roles: ["ADMIN", "RECEPTIONIST", "DOCTOR"] },
+  { prefix: "/appointments", roles: ["ADMIN", "RECEPTIONIST", "NURSE", "DOCTOR"] },
 ];
 
 /**
@@ -40,6 +46,7 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
+  const verified = useRef(false);
 
   useEffect(() => {
     const current = getSessionUser();
@@ -47,6 +54,24 @@ export default function DashboardLayout({
     if (target && target !== pathname) router.replace(target);
     else setUser(current); // eslint-disable-line react-hooks/set-state-in-effect -- reads localStorage once mounted
   }, [pathname, router]);
+
+  // The stored user is only a cache: confirm the session with the API once per mount. A 401 is
+  // handled centrally by apiFetch; any other rejection of the session (403 deactivated, 404 deleted
+  // account, or a different account than the cached one) signs out. Network errors are ignored so
+  // a brief outage does not log staff out mid-shift.
+  useEffect(() => {
+    if (!user || verified.current) return;
+    verified.current = true;
+    authApi
+      .me()
+      .then((res) => {
+        const me = res.data as { id?: string } | undefined;
+        if (me?.id && me.id !== user.id) void signOut();
+      })
+      .catch((err) => {
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) void signOut();
+      });
+  }, [user]);
 
   if (!user) {
     return (

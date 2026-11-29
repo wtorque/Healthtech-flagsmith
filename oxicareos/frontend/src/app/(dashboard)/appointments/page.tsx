@@ -1,150 +1,180 @@
 "use client";
-import { Calendar, Plus, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 
-const appointments = [
-  { time: "08:00", patient: "Sanjay Gupta", doctor: "Dr. Anita Mehta", type: "Consultation", room: "OPD-101", status: "Completed" },
-  { time: "08:30", patient: "Meera Nair", doctor: "Dr. S. Patel", type: "Follow-Up", room: "OPD-102", status: "In Progress" },
-  { time: "09:00", patient: "Arjun Khanna", doctor: "Dr. R. Gupta", type: "Specialist", room: "OPD-201", status: "Scheduled" },
-  { time: "09:30", patient: "Sunita Desai", doctor: "Dr. V. Sharma", type: "Routine Checkup", room: "OPD-102", status: "Scheduled" },
-  { time: "10:00", patient: "Prakash Iyer", doctor: "Dr. Anita Mehta", type: "Emergency", room: "ER-001", status: "Confirmed" },
-  { time: "10:30", patient: "Deepa Pillai", doctor: "Dr. S. Patel", type: "Consultation", room: "OPD-101", status: "Scheduled" },
-];
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Plus } from "lucide-react";
+import { appointmentApi, firstApiError } from "@/lib/api";
+import { getSessionUser } from "@/lib/session";
+import { formatDate, localDateInput } from "@/lib/utils";
+import { Button, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui";
+import { useToast } from "@/components/ui/toast";
+import { ErrorCard, STATUS_BADGE, StatusBadge } from "@/components/portal/common";
+import { Sheet } from "@/ui";
 
-const statusStyle: Record<string, { bg: string; color: string }> = {
-  Completed: { bg: "#DCFCE7", color: "#16A34A" },
-  "In Progress": { bg: "#FEF3C7", color: "#D97706" },
-  Scheduled: { bg: "#F3F4F6", color: "#374151" },
-  Confirmed: { bg: "#DBEAFE", color: "#1D4ED8" },
-  Cancelled: { bg: "#FEE2E2", color: "#DC2626" },
+// Day schedule from the live API. Doctors get only their own appointments (enforced server-side);
+// nurses read only. New consultation requests are accepted or declined in the doctor workspace.
+
+interface Appointment {
+  id: string;
+  appointmentId: string;
+  type: string;
+  status: string;
+  scheduledAt: string;
+  patient: { id: string; firstName: string; lastName: string; patientId: string };
+  doctor: { specialization: string; user: { profile: { firstName: string; lastName: string } | null } };
+  room?: { roomNumber: string } | null;
+}
+
+const NEXT: Record<string, { status: string; label: string }[]> = {
+  SCHEDULED: [{ status: "IN_PROGRESS", label: "Start" }, { status: "NO_SHOW", label: "No show" }],
+  CONFIRMED: [{ status: "IN_PROGRESS", label: "Start" }, { status: "NO_SHOW", label: "No show" }],
+  IN_PROGRESS: [{ status: "COMPLETED", label: "Complete" }],
 };
+const CANCELLABLE = ["REQUESTED", "SCHEDULED", "CONFIRMED"];
+const FILTERS = ["REQUESTED", "SCHEDULED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"];
 
-const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const today = new Date().getDate();
+function CancelSheet({ appt, onClose, onDone }: { appt: Appointment; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await appointmentApi.updateStatus(appt.id, "CANCELLED", reason.trim());
+      toast("success", "Appointment cancelled");
+      onDone();
+    } catch (err) {
+      toast("error", firstApiError(err, "Could not cancel."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()} title="Cancel appointment" description={`${appt.patient.firstName} ${appt.patient.lastName} · ${formatDate(appt.scheduledAt)} ${formatDate(appt.scheduledAt, "time")}`} size="sm">
+      <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
+        <label className="label">Reason *<input className="input" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <Button type="button" variant="secondary" onClick={onClose}>Keep appointment</Button>
+          <Button type="submit" variant="danger" loading={busy}>Cancel appointment</Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
 
 export default function AppointmentsPage() {
+  const toast = useToast();
+  const [date, setDate] = useState(() => localDateInput());
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [items, setItems] = useState<Appointment[] | null>(null);
+  const [error, setError] = useState("");
+  const [role, setRole] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<Appointment | null>(null);
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const res = await appointmentApi.list({ page, limit: 50, date: date || undefined, status: status || undefined });
+      setItems(res.data as Appointment[]);
+      const p = (res as { pagination?: { total: number; totalPages: number } }).pagination;
+      setTotal(p?.total ?? 0);
+      setTotalPages(p?.totalPages || 1);
+    } catch (e) {
+      setError(firstApiError(e, "Could not load appointments."));
+    }
+  }, [page, date, status]);
+  useEffect(() => {
+    setRole(getSessionUser()?.role ?? ""); // eslint-disable-line react-hooks/set-state-in-effect -- session lives in localStorage
+    void load();
+  }, [load]);
+
+  const canManage = ["ADMIN", "RECEPTIONIST", "DOCTOR"].includes(role);
+
+  const move = async (a: Appointment, next: string) => {
+    setBusy(a.id + next);
+    try {
+      await appointmentApi.updateStatus(a.id, next);
+      await load();
+    } catch (e) {
+      toast("error", firstApiError(e, "Update failed."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
-    <div className="animate-fadeIn">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Appointments</h1>
-          <p className="page-subtitle">Schedule and manage patient appointments</p>
-        </div>
-        <button className="btn btn-primary btn-sm">
-          <Plus size={14} /> New Appointment
-        </button>
+    <div className="animate-fadeIn" style={{ display: "grid", gap: 16 }}>
+      <PageHeader
+        title="Appointments"
+        subtitle={role === "DOCTOR" ? "Your schedule" : "Hospital schedule"}
+        actions={canManage ? <Link href="/appointments/new" className="btn btn-primary btn-sm"><Plus size={14} /> New appointment</Link> : undefined}
+      />
+
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <label className="label">Date<input className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} /></label>
+        <label className="label">Status
+          <select className="input" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">All statuses</option>
+            {FILTERS.map((s) => <option key={s} value={s}>{STATUS_BADGE[s]?.label ?? s}</option>)}
+          </select>
+        </label>
+        <Button size="sm" variant="secondary" onClick={() => { setDate(localDateInput()); setPage(1); }}>Today</Button>
+        <Button size="sm" variant="ghost" onClick={() => { setDate(""); setPage(1); }}>All dates</Button>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: "20px" }}>
-        {/* Mini Calendar */}
-        <div className="card" style={{ padding: "20px", height: "fit-content" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-            <h3 style={{ fontSize: "14px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope)" }}>
-              {new Date().toLocaleString("default", { month: "long", year: "numeric" })}
-            </h3>
-            <div style={{ display: "flex", gap: "4px" }}>
-              <button className="btn btn-ghost btn-sm" style={{ padding: "4px" }}><ChevronLeft size={14} /></button>
-              <button className="btn btn-ghost btn-sm" style={{ padding: "4px" }}><ChevronRight size={14} /></button>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "4px", marginBottom: "8px" }}>
-            {days.map(d => (
-              <div key={d} style={{ textAlign: "center", fontSize: "11px", fontWeight: "600", color: "var(--text-tertiary)", padding: "4px 0" }}>{d}</div>
-            ))}
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "4px" }}>
-            {Array.from({ length: 35 }, (_, i) => {
-              const day = i - new Date(new Date().getFullYear(), new Date().getMonth(), 1).getDay() + 1;
-              const isToday = day === today;
-              const isValid = day >= 1 && day <= 31;
-              return (
-                <button
-                  key={i}
-                  style={{
-                    aspectRatio: "1",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: "8px",
-                    fontSize: "12px",
-                    fontWeight: isToday ? "700" : "400",
-                    background: isToday ? "var(--primary)" : "transparent",
-                    color: isToday ? "#fff" : isValid ? "var(--text-secondary)" : "transparent",
-                    border: "none",
-                    cursor: isValid ? "pointer" : "default",
-                    fontFamily: "inherit",
-                    transition: "all 150ms ease",
-                  }}
-                >
-                  {isValid ? day : ""}
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ marginTop: "16px", paddingTop: "16px", borderTop: "1px solid var(--border-subtle)" }}>
-            <p style={{ fontSize: "12px", fontWeight: "600", color: "var(--text-tertiary)", marginBottom: "10px" }}>TODAY'S SUMMARY</p>
-            {[
-              { label: "Total Scheduled", value: "48", color: "var(--text-primary)" },
-              { label: "Completed", value: "12", color: "var(--success)" },
-              { label: "Pending", value: "31", color: "var(--warning)" },
-              { label: "Cancelled", value: "5", color: "var(--error)" },
-            ].map(item => (
-              <div key={item.label} style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>{item.label}</span>
-                <span style={{ fontSize: "13px", fontWeight: "700", color: item.color }}>{item.value}</span>
-              </div>
-            ))}
-          </div>
+      {error ? (
+        <ErrorCard message={error} onRetry={load} />
+      ) : !items ? (
+        <Skeleton height={300} borderRadius={16} />
+      ) : items.length === 0 ? (
+        <Card><EmptyState title="No appointments" description="Nothing matches this date and status." /></Card>
+      ) : (
+        <div className="table-wrapper">
+          <table className="table">
+            <caption className="sr-only">{total} appointments</caption>
+            <thead>
+              <tr><th>When</th><th>Patient</th><th>Doctor</th><th>Type</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              {items.map((a) => (
+                <tr key={a.id}>
+                  <td style={{ fontSize: 13, whiteSpace: "nowrap" }}><strong>{formatDate(a.scheduledAt, "time")}</strong>{!date && <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{formatDate(a.scheduledAt)}</div>}</td>
+                  <td style={{ fontSize: 13 }}>
+                    <Link href={`/patients/${a.patient.id}`} style={{ fontWeight: 700, color: "var(--primary)" }}>{a.patient.firstName} {a.patient.lastName}</Link>
+                    <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{a.patient.patientId}</div>
+                  </td>
+                  <td style={{ fontSize: 13 }}>Dr. {a.doctor.user.profile?.firstName} {a.doctor.user.profile?.lastName}<div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{a.doctor.specialization}{a.room ? ` · ${a.room.roomNumber}` : ""}</div></td>
+                  <td style={{ fontSize: 13 }}>{a.type.replace(/_/g, " ").toLowerCase()}</td>
+                  <td><StatusBadge status={a.status} /></td>
+                  <td>
+                    {canManage && (
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {(NEXT[a.status] ?? []).map((n) => <Button key={n.status} size="sm" variant="secondary" loading={busy === a.id + n.status} onClick={() => void move(a, n.status)}>{n.label}</Button>)}
+                        {CANCELLABLE.includes(a.status) && <Button size="sm" variant="ghost" onClick={() => setCancelling(a)}>Cancel</Button>}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+      )}
 
-        {/* Appointment List */}
-        <div className="card">
-          <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "var(--font-manrope)" }}>
-              Today&apos;s Schedule
-            </h3>
-          </div>
-          <div>
-            {appointments.map((apt, i) => {
-              const s = statusStyle[apt.status] || { bg: "#F3F4F6", color: "#374151" };
-              return (
-                <div
-                  key={i}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "60px 1fr auto auto auto",
-                    alignItems: "center",
-                    gap: "16px",
-                    padding: "16px 20px",
-                    borderBottom: "1px solid var(--border-subtle)",
-                    transition: "background 150ms ease",
-                  }}
-                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "var(--surface-2)"; }}
-                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "transparent"; }}
-                >
-                  <div style={{ textAlign: "center" }}>
-                    <div style={{ fontSize: "13px", fontWeight: "700", color: "var(--text-primary)" }}>{apt.time}</div>
-                    <div style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>AM</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: "14px", fontWeight: "600", color: "var(--text-primary)" }}>{apt.patient}</div>
-                    <div style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{apt.doctor} · {apt.room}</div>
-                  </div>
-                  <span style={{ fontSize: "11px", padding: "3px 10px", borderRadius: "100px", background: "var(--surface-3)", color: "var(--text-secondary)", fontWeight: "600", whiteSpace: "nowrap" }}>
-                    {apt.type}
-                  </span>
-                  <span style={{ padding: "3px 10px", borderRadius: "100px", fontSize: "11px", fontWeight: "600", background: s.bg, color: s.color, whiteSpace: "nowrap" }}>
-                    {apt.status}
-                  </span>
-                  <button className="btn btn-ghost btn-sm">View</button>
-                </div>
-              );
-            })}
-          </div>
+      {totalPages > 1 && (
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", fontSize: 13 }}>
+          <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <span>Page {page} of {totalPages}</span>
+          <Button size="sm" variant="secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Next</Button>
         </div>
-      </div>
+      )}
+
+      {cancelling && <CancelSheet appt={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); void load(); }} />}
     </div>
   );
 }

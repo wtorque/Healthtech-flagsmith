@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, BedDouble, CalendarClock, FlaskConical, Pill, Repeat } from "lucide-react";
+import { ArrowLeft, BedDouble, CalendarClock, FlaskConical, Lock, Pill, Repeat } from "lucide-react";
 import { ApiError, patientApi, roomApi } from "@/lib/api";
 import { Badge, Button, Card, Skeleton } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
@@ -22,6 +22,9 @@ interface Detail {
   admissions: { id: string; admissionId: string; admittedAt: string; dischargedAt?: string | null; admissionReason: string; diagnosis?: string | null; roomId: string; attendingDoctor?: { specialization: string; user: { profile: { firstName: string; lastName: string } | null } } | null; room: { roomNumber: string; type: string; floor: number; wing?: string | null } }[];
   appointments: { id: string; appointmentId: string; type: string; status: string; scheduledAt: string; symptoms?: string | null; diagnosis?: string | null; followUpDate?: string | null; notes?: string | null; doctor: { specialization: string; user: { profile: { firstName: string; lastName: string } | null } } }[];
   labTests: { id: string; testId: string; testName: string; status: string; results?: string | null; normalRange?: string | null; unit?: string | null; createdAt: string }[];
+  /** Set by the API when this staff member may see demographics but not clinical details. */
+  clinicalRestricted?: boolean;
+  restrictedReason?: string | null;
   prescriptions: { id: string; prescriptionId: string; status: string; diagnosis?: string | null; createdAt: string; items: { id: string; dosage: string; frequency: string; duration: string; medicine: { name: string } }[] }[];
 }
 interface Room { id: string; roomNumber: string; type: string; status: string; floor: number; wing?: string | null; dailyRate: number }
@@ -104,6 +107,7 @@ export default function PatientDetailPage() {
   if (error) return <ErrorCard message={error} onRetry={load} />;
   if (!p) return <Skeleton height={400} borderRadius={16} />;
 
+  const restricted = Boolean(p.clinicalRestricted);
   const active = p.admissions.find((a) => !a.dischargedAt);
   const followUps = p.appointments.filter((a) => a.type === "FOLLOW_UP" && new Date(a.scheduledAt).getTime() > now - 86_400_000 && a.status !== "CANCELLED");
 
@@ -111,7 +115,7 @@ export default function PatientDetailPage() {
     if (!active) return;
     setDischarging(true);
     try {
-      await roomApi.dischargePatient(active.roomId, "Discharged from patient record");
+      await roomApi.dischargePatient(active.roomId, "Discharged from patient record", active.id);
       toast("success", `Discharged from ${active.room.roomNumber}; the bed goes to cleaning`);
       await load();
     } catch (e) {
@@ -140,6 +144,16 @@ export default function PatientDetailPage() {
         </div>
       </Card>
 
+      {restricted && (
+        <div role="note" style={{ display: "flex", gap: 10, padding: "12px 14px", borderRadius: 12, background: "var(--surface-2)", border: "1px solid var(--border-default)", fontSize: 14, color: "var(--text-primary)", lineHeight: 1.5 }}>
+          <Lock size={16} style={{ color: "var(--warning)", flexShrink: 0, marginTop: 3 }} aria-hidden />
+          <span>
+            <strong>Clinical details are restricted: {p.restrictedReason?.trim() || "your role does not include access to this patient's clinical record."}</strong>
+            <span style={{ display: "block", fontSize: 13, color: "var(--text-secondary)" }}>Diagnoses, visit notes, lab tests and prescriptions are hidden. Contact details and bed status are still shown.</span>
+          </span>
+        </div>
+      )}
+
       <Card>
         <h2 style={{ ...sectionTitle, display: "flex", alignItems: "center", gap: 8 }}><BedDouble size={16} aria-hidden /> Bed allotment</h2>
         {active ? (
@@ -149,7 +163,7 @@ export default function PatientDetailPage() {
               <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Since {formatDate(active.admittedAt)} {formatDate(active.admittedAt, "time")} · {active.admissionReason}{active.diagnosis ? ` · ${active.diagnosis}` : ""} · {active.admissionId}</p>
               <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>Attending: {active.attendingDoctor?.user.profile ? `Dr. ${active.attendingDoctor.user.profile.firstName} ${active.attendingDoctor.user.profile.lastName} (${active.attendingDoctor.specialization})` : "not assigned"}</p>
             </div>
-            {desk && <Button size="sm" variant="secondary" loading={discharging} onClick={() => void discharge()}>Discharge (bed to cleaning)</Button>}
+            {desk && <Button size="sm" variant="secondary" loading={discharging} onClick={() => void discharge()}>Discharge patient</Button>}
           </div>
         ) : desk ? (
           <AdmitForm patientId={p.id} onDone={load} />
@@ -165,7 +179,7 @@ export default function PatientDetailPage() {
         ) : (
           <ul style={{ display: "grid", gap: 6, fontSize: 13 }}>
             {followUps.map((f) => (
-              <li key={f.id}><strong>{formatDate(f.scheduledAt)} {formatDate(f.scheduledAt, "time")}</strong> · Dr. {f.doctor.user.profile?.firstName} {f.doctor.user.profile?.lastName} · <StatusBadge status={f.status} />{f.notes ? <span style={{ color: "var(--text-tertiary)" }}> · {f.notes}</span> : null}</li>
+              <li key={f.id}><strong>{formatDate(f.scheduledAt)} {formatDate(f.scheduledAt, "time")}</strong> · Dr. {f.doctor.user.profile?.firstName} {f.doctor.user.profile?.lastName} · <StatusBadge status={f.status} />{f.notes && !restricted ? <span style={{ color: "var(--text-tertiary)" }}> · {f.notes}</span> : null}</li>
             ))}
           </ul>
         )}
@@ -183,7 +197,7 @@ export default function PatientDetailPage() {
                   <td>{a.type === "FOLLOW_UP" ? <Badge variant="teal">Follow-up</Badge> : a.type.replace(/_/g, " ").toLowerCase()}</td>
                   <td>Dr. {a.doctor.user.profile?.firstName} {a.doctor.user.profile?.lastName}<div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{a.doctor.specialization}</div></td>
                   <td><StatusBadge status={a.status} /></td>
-                  <td style={{ fontSize: 13, maxWidth: 320 }}>{a.diagnosis ?? a.symptoms ?? "—"}{a.followUpDate ? <div style={{ fontSize: 12, color: "var(--secondary)" }}>Follow-up {formatDate(a.followUpDate)}</div> : null}</td>
+                  <td style={{ fontSize: 13, maxWidth: 320 }}>{restricted ? <span style={{ color: "var(--text-tertiary)" }}>Restricted</span> : (a.diagnosis ?? a.symptoms ?? "—")}{a.followUpDate ? <div style={{ fontSize: 12, color: "var(--secondary)" }}>Follow-up {formatDate(a.followUpDate)}</div> : null}</td>
                 </tr>
               ))}
             </tbody>
@@ -191,7 +205,7 @@ export default function PatientDetailPage() {
         </div>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16 }}>
+      {!restricted && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 16 }}>
         <Card>
           <h2 style={{ ...sectionTitle, display: "flex", alignItems: "center", gap: 8 }}><FlaskConical size={16} aria-hidden /> Lab tests</h2>
           {p.labTests.length === 0 ? <p style={{ fontSize: 13, color: "var(--text-secondary)" }}>No tests.</p> : (
@@ -219,7 +233,7 @@ export default function PatientDetailPage() {
             </ul>
           )}
         </Card>
-      </div>
+      </div>}
     </div>
   );
 }

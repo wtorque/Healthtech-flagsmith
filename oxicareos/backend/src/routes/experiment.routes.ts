@@ -207,20 +207,24 @@ router.get('/:key/demo-subjects', authorize('ADMIN'), async (req: AuthRequest, r
     res.status(404).json({ success: false, message: 'Unknown experiment' });
     return;
   }
-  const users = await prisma.user.findMany({
-    where: { isSynthetic: true, role: { in: exp.eligibleRoles } },
-    select: { id: true, email: true },
-    orderBy: { email: 'asc' },
-  });
-  const subjects = users.map((u) => ({ email: u.email, subjectId: subjectIdFor(u.id) }));
-  const assignments = await prisma.experimentAssignment.findMany({
-    where: { experimentKey: exp.key, experimentVersion: exp.version, subjectId: { in: subjects.map((s) => s.subjectId) } },
-  });
-  const byId = new Map(assignments.map((a) => [a.subjectId, a]));
-  res.json({
-    success: true,
-    data: subjects.map((s) => ({ ...s, variant: byId.get(s.subjectId)?.variant ?? null, assignedAt: byId.get(s.subjectId)?.assignedAt ?? null })),
-  });
+  try {
+    const users = await prisma.user.findMany({
+      where: { isSynthetic: true, role: { in: exp.eligibleRoles } },
+      select: { id: true, email: true },
+      orderBy: { email: 'asc' },
+    });
+    const subjects = users.map((u) => ({ email: u.email, subjectId: subjectIdFor(u.id) }));
+    const assignments = await prisma.experimentAssignment.findMany({
+      where: { experimentKey: exp.key, experimentVersion: exp.version, subjectId: { in: subjects.map((s) => s.subjectId) } },
+    });
+    const byId = new Map(assignments.map((a) => [a.subjectId, a]));
+    res.json({
+      success: true,
+      data: subjects.map((s) => ({ ...s, variant: byId.get(s.subjectId)?.variant ?? null, assignedAt: byId.get(s.subjectId)?.assignedAt ?? null })),
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load demo subjects' });
+  }
 });
 
 export default router;

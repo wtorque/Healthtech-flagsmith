@@ -27,7 +27,7 @@ interface Order {
 const ACTIONS: Record<string, { status: string; label: string; variant?: "primary" | "secondary" | "danger" }[]> = {
   REQUESTED: [{ status: "VERIFIED", label: "Verify prescription" }, { status: "REJECTED", label: "Reject", variant: "danger" }],
   VERIFIED: [{ status: "READY", label: "Mark ready for pickup" }, { status: "REJECTED", label: "Reject", variant: "danger" }],
-  READY: [{ status: "DISPENSED", label: "Dispense & deduct stock" }],
+  READY: [{ status: "DISPENSED", label: "Dispense & deduct stock" }, { status: "REJECTED", label: "Reject", variant: "danger" }],
 };
 
 export default function PharmacyOrdersPage() {

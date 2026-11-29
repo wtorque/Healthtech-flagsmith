@@ -23,9 +23,21 @@ export function getSessionUser(): SessionUser | null {
 
 /** Landing page for a role. Patients never land on staff screens. */
 export function homeFor(role: string): string {
-  if (role === "PATIENT") return "/portal";
-  if (role === "DOCTOR") return "/workspace";
-  return "/dashboard";
+  switch (role) {
+    case "PATIENT":
+      return "/portal";
+    case "DOCTOR":
+      return "/workspace";
+    case "NURSE":
+      return "/rooms";
+    case "LAB_TECH":
+      return "/lab";
+    case "PHARMACIST":
+      return "/pharmacy/orders";
+    default:
+      // ADMIN, RECEPTIONIST and any other staff role.
+      return "/dashboard";
+  }
 }
 
 /**

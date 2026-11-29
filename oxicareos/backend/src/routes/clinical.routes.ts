@@ -72,6 +72,42 @@ router.get('/queue', async (req: DoctorRequest, res: Response) => {
   }
 });
 
+// GET /api/v1/clinical/inpatients — which of MY patients is on which bed (read-only)
+// Attending doctor first; if none is set, any doctor with a care relationship sees the patient.
+router.get('/inpatients', async (req: DoctorRequest, res: Response) => {
+  try {
+    const me = req.doctor!.id;
+    const admissions = await prisma.admission.findMany({
+      where: {
+        status: 'ADMITTED',
+        OR: [
+          { attendingDoctorId: me },
+          { attendingDoctorId: null, patient: { appointments: { some: { doctorId: me, status: { not: 'CANCELLED' } } } } },
+        ],
+      },
+      orderBy: { admittedAt: 'asc' },
+      include: {
+        patient: { select: { id: true, patientId: true, firstName: true, lastName: true, dateOfBirth: true, gender: true, allergies: true } },
+        room: { select: { roomNumber: true, type: true, floor: true, wing: true } },
+      },
+    });
+    res.json({
+      success: true,
+      data: admissions.map((a) => ({
+        admissionId: a.admissionId,
+        admittedAt: a.admittedAt,
+        admissionReason: a.admissionReason,
+        diagnosis: a.diagnosis,
+        attending: a.attendingDoctorId === me,
+        room: a.room,
+        patient: { ...a.patient, allergies: JSON.parse(a.patient.allergies || '[]') },
+      })),
+    });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to load inpatients' });
+  }
+});
+
 // PATCH /api/v1/clinical/appointments/:id/decision — accept or decline a patient request
 router.patch('/appointments/:id/decision', async (req: DoctorRequest, res: Response) => {
   try {

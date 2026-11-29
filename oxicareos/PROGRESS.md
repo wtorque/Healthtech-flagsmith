@@ -70,6 +70,18 @@ cut is in `tasks.md` → *Execution log*.
   - governance panel; CTA experiment exposure + conversion; legacy module blocked
 - ✅ Prompt fixes found in the run: ear pain now routes to ENT; readable urgency in the summary input.
 
+**Security review (1 round): 10 findings, 0 critical, all fixed + tested (211/211)**
+- Server-derived triage tier, with emergency wording forcing tier 3.
+- Guest CTA conversions count only after a click, on the patient's first triage booking, once per guest id.
+- One model call per IP.
+- Split public rate limits; auth limiter counts failures only; `TRUST_PROXY` option.
+- Async DB errors can no longer crash the server.
+- Webhook replays stored once; emails masked in audit text.
+- 10 kb urlencoded limit on public routes; 256 kb JSON limit on `/me` and `/clinical` (zod advisory mitigation).
+- Flag cache bounded; long doctor questions truncated, not rejected.
+- Sign-up audited as `AUTH`.
+- Open: zod 4 major upgrade (deferred).
+
 **Not added (deferred, owner-approved)**
 - ❌ Better Auth + Google OAuth. The email sign-in / sign-up bridge stands in, with the same redirect contract.
 - ❌ OCR report explainer + medicine safety check + `report_explainer_bridge`.
@@ -78,7 +90,7 @@ cut is in `tasks.md` → *Execution log*.
 
 **👤 Waiting on you**
 1. Browser click-through of the 3-minute demo (README).
-2. Merge decision: the branch will be merged to `main` after the security review fixes.
+2. Branch merged to `main` after the security review fixes (fast-forward).
 3. Revoke the Flagsmith account token that was pasted in chat once you no longer need provisioning.
 
 ---

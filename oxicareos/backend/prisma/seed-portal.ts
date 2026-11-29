@@ -309,5 +309,23 @@ export async function seedPortalDemo(): Promise<void> {
     });
   }
 
+  // ── Ward census: two inpatients with attending doctors; one bed being cleaned, one under maintenance ──
+  const receptionUser = await prisma.user.findUnique({ where: { email: 'reception@hospital.com' } });
+  const inpatients: { patient?: { id: string }; doctor?: { id: string } | null; room: string; adm: string; reason: string; dx: string; daysAgo: number }[] = [
+    { patient: rajesh, doctor: anita, room: 'GEN-201', adm: 'ADM-DEMO-0001', reason: 'Uncontrolled blood sugar with dehydration', dx: 'Type 2 diabetes, hyperglycaemia', daysAgo: 2 },
+    { patient: mohammed, doctor: farah, room: 'PVT-101', adm: 'ADM-DEMO-0002', reason: 'IV antibiotics for severe ear infection', dx: 'Acute otitis media with cellulitis', daysAgo: 1 },
+  ];
+  for (const ip of inpatients) {
+    if (!ip.patient || !ip.doctor || (await prisma.admission.findUnique({ where: { admissionId: ip.adm } }))) continue;
+    const room = await prisma.room.findUnique({ where: { roomNumber: ip.room } });
+    if (!room || room.status !== 'AVAILABLE' || (await prisma.admission.findFirst({ where: { patientId: ip.patient.id, status: 'ADMITTED' } }))) continue;
+    await prisma.admission.create({
+      data: { admissionId: ip.adm, patientId: ip.patient.id, roomId: room.id, admittedById: receptionUser?.id ?? admin!.id, attendingDoctorId: ip.doctor.id, admissionReason: ip.reason, diagnosis: ip.dx, admittedAt: new Date(Date.now() - ip.daysAgo * 86_400_000) },
+    });
+    await prisma.room.update({ where: { id: room.id }, data: { status: 'OCCUPIED' } });
+  }
+  await prisma.room.updateMany({ where: { roomNumber: 'GEN-202', status: 'AVAILABLE' }, data: { status: 'CLEANING' } });
+  await prisma.room.updateMany({ where: { roomNumber: 'ICU-002', status: 'AVAILABLE' }, data: { status: 'MAINTENANCE' } });
+
   console.log(`   Demo patients: ${DEMO_PATIENTS.map((p) => p.email).join(', ')}  /  ${DEMO_PASSWORD}`); // toolkit:allow — seed progress output, matches seed.ts
 }

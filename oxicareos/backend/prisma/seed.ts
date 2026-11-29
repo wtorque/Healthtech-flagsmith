@@ -44,6 +44,29 @@ async function main() {
     },
   });
 
+  // ── Other staff (one login per role, so every workflow can be demonstrated) ──
+  console.log('Creating staff users...');
+  const staff = [
+    { email: 'reception@hospital.com', password: 'Reception@123456', role: 'RECEPTIONIST', firstName: 'Meena', lastName: 'Sharma' },
+    { email: 'nurse@hospital.com', password: 'Nurse@123456', role: 'NURSE', firstName: 'Lakshmi', lastName: 'Nair' },
+    { email: 'lab@hospital.com', password: 'Lab@123456', role: 'LAB_TECH', firstName: 'Ravi', lastName: 'Teja' },
+    { email: 'pharmacy@hospital.com', password: 'Pharmacy@123456', role: 'PHARMACIST', firstName: 'Imran', lastName: 'Shaikh' },
+  ];
+  for (const s of staff) {
+    await prisma.user.upsert({
+      where: { email: s.email },
+      update: {},
+      create: {
+        email: s.email,
+        password: await bcrypt.hash(s.password, 12),
+        role: s.role,
+        isActive: true,
+        isEmailVerified: true,
+        profile: { create: { firstName: s.firstName, lastName: s.lastName, city: 'Hyderabad', state: 'Telangana', country: 'India' } },
+      },
+    });
+  }
+
   // ── Hospitals (fictional names, real Hyderabad coordinates) ─────────
   console.log('Creating hospitals...');
   const hospitalsData = [

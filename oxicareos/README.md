@@ -167,6 +167,17 @@ cd frontend && npm test && npm run build     # 8 tests; production build, 32 rou
 | Admin | admin@hospital.com | Admin@123456 |
 | Doctor | anita.mehta@hospital.com | Doctor@123456 |
 | Doctor (pilot hospitals) | kavya.reddy@hospital.com, farah.khan@hospital.com, arjun.rao@hospital.com | Doctor@123456 |
+| Receptionist (admissions desk) | reception@hospital.com | Reception@123456 |
+| Nurse | nurse@hospital.com | Nurse@123456 |
+| Lab technician | lab@hospital.com | Lab@123456 |
+| Pharmacist | pharmacy@hospital.com | Pharmacy@123456 |
+
+**Who does what with beds (as in a real hospital):**
+- **Receptionist:** admits a patient and allots a bed (with the attending doctor), transfers, and processes discharge.
+- **Nurse:** sees the ward and marks beds cleaned or under maintenance.
+- **Doctor:** does not manage beds. *My Inpatients* shows which of their patients is on which bed.
+- **Admin:** does everything, including adding rooms.
+- **Bed lifecycle:** Available → Occupied → Cleaning → Available.
 | Patient | priya.sharma@patient.demo | Patient@123456 |
 | Patient | rajesh.kumar@patient.demo | Patient@123456 |
 

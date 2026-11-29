@@ -32,6 +32,24 @@ after every major update or task. Newest entry first.
 
 ---
 
+## 2026-11-29 — Role-based bed management (real-hospital split)
+
+- ✅ **Receptionist (admissions desk):**
+  - sees all beds with patient, attending doctor and day of stay
+  - **admits** (allots a bed and picks the attending doctor), **transfers**, **discharges**
+- ✅ **Nurse:** ward view; **marks beds cleaned / maintenance**. Cannot admit, transfer or discharge, and cannot change an occupied bed.
+- ✅ **Doctor:** Rooms removed from the menu, and `/rooms` returns 403. New **My Inpatients** page (`GET /clinical/inpatients`) shows only their own admitted patients and beds; the attending doctor is notified on admission.
+- ✅ **Admin:** everything, including adding rooms (only admins can now).
+- ✅ **Bed lifecycle:** Available → Occupied → Cleaning (after discharge or transfer) → Available.
+- ✅ **Fixes:**
+  - the generic room PATCH accepted any field (mass assignment); it now accepts whitelisted fields only, and status changes go through a dedicated route
+  - admissions now record `attendingDoctorId`
+- ✅ **Security fix (pre-existing):** `/doctors`, `/appointments`, `/pharmacy/orders` and `/dashboard/recent-appointments` returned users' **password hashes and refresh tokens**. They now return names only; a regression test is added.
+- ✅ Seeded logins: reception, nurse, lab, pharmacy. Ward census: Rajesh in GEN-201 (Dr. Anita), Mohammed in PVT-101 (Dr. Farah), GEN-202 cleaning, ICU-002 under maintenance.
+- ✅ Verified: backend 218/218, `next build` 33/33, and a headless-Chrome run as receptionist, nurse and two doctors with 0 console errors.
+
+---
+
 ## 2026-11-29 — Hospital operations made real
 
 **Fixed / added** (verified in a headless-Chrome run as admin: 0 console errors, 0 failed requests; backend 216/216)
